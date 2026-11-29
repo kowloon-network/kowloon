@@ -49,7 +49,10 @@ const handler = route(
       { $set: { active: false, deletedAt: new Date(), deletedBy: user.id } }
     );
 
-    const result = await deleteAccountCascade(user.id);
+    // purgeContent: a person deleting their own account gets the same real
+    // removal a ban does -- the text of what they wrote goes, not just a
+    // Tombstone flag over it. The app stores promise deleted data is deleted.
+    const result = await deleteAccountCascade(user.id, { purgeContent: true });
     if (!result.ok) {
       // Cascade refused (e.g. sole admin owning a Group) -- undo the lock so
       // the account isn't left stranded over a blocked deletion.

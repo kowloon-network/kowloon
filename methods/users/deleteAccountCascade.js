@@ -16,13 +16,16 @@
 // safe to re-run (bulk ops on already-tombstoned/already-gone rows are
 // no-ops), so a partial failure can simply be retried.
 import {
+  Activity,
   Bookmark,
   Circle,
+  FeedFanOut,
   FeedItems,
   File,
   Flag,
   Group,
   Notification,
+  Outbox,
   Page,
   Post,
   PushToken,
@@ -186,6 +189,18 @@ export default async function deleteAccountCascade(actorId, opts = {}) {
 
   await Notification.deleteMany({ $or: [{ recipientId: actorId }, { actorId }] });
   await FeedItems.deleteMany({ actorId });
+  await FeedFanOut.deleteMany({ actorId });
+
+  // The activity log and the outgoing delivery queue each keep their own
+  // full copy of what the person posted (Activity.object, Outbox.activity).
+  // Purging the Post rows alone left the text sitting in both. The Activity
+  // row stays (ids, types, timestamps) as our local history; only the copied
+  // object goes. Outbox rows go entirely -- nothing of a deleted account
+  // should still be delivered.
+  if (opts.purgeContent) {
+    await Activity.updateMany({ actorId }, { $unset: { object: "" } });
+    await Outbox.deleteMany({ createdBy: actorId });
+  }
 
   const files = await File.find({ actorId }).select("id storageKey").lean();
   await purgeFilesInBatches(files);
