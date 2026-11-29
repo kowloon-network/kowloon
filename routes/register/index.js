@@ -46,7 +46,10 @@ function pickUserInput(body = {}) {
   return {
     username: isNonEmpty(body.username) ? body.username.trim() : null,
     password: isNonEmpty(body.password) ? body.password : null,
-    email: isNonEmpty(body.email) ? body.email.trim() : undefined,
+    // Lower-cased: email lookups (resend, reset, change) compare lower-case,
+    // so a capitalised address could never be re-sent a verification link
+    // (2026-11-29 audit).
+    email: isNonEmpty(body.email) ? body.email.trim().toLowerCase() : undefined,
     profile: isObj(body.profile) ? body.profile : undefined,
     to: isNonEmpty(body.to) ? body.to : undefined,
     canReply: isNonEmpty(body.canReply) ? body.canReply : undefined,
@@ -177,14 +180,28 @@ const registerHandler = route(
     // Compute the canonical id that your pre-save hook will set, so we can dupe-check.
     const expectedId = `@${input.username}@${domain}`;
 
-    // Prevent duplicates by username or id
+    // Prevent duplicates by username or id -- LOCAL accounts only: a cached
+    // profile of someone on another server with the same username mustn't
+    // block a local sign-up (2026-11-29 audit).
     const existing = await User.findOne({
-      $or: [{ username: input.username }, { id: expectedId }],
+      $or: [{ username: input.username, originDomain: domain }, { id: expectedId }],
     }).lean();
     if (existing) {
       setStatus(409);
       set("error", "User already exists");
       return;
+    }
+
+    // Email already in use: a clear message, checked BEFORE creating anything.
+    // (The unique index used to fail mid-create with a raw database error and
+    // leave the new account's circles behind.)
+    if (isNonEmpty(input.email)) {
+      const emailRe = new RegExp(`^${input.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+      if (await User.exists({ email: emailRe, originDomain: domain })) {
+        setStatus(409);
+        set("error", "That email address is already used by an account here");
+        return;
+      }
     }
 
     // The server's block lists: a banned person's username stays reserved,
