@@ -4,6 +4,7 @@ import route from "../utils/route.js";
 import makeCollection from "../utils/makeCollection.js";
 import { Group } from "#schema";
 import { getSetting } from "#methods/settings/cache.js";
+import { canonicalizeAddressFields } from "#methods/parse/canonicalTo.js";
 import { getServerActor } from "#methods/settings/schemaHelpers.js";
 
 const router = express.Router({ mergeParams: true });
@@ -82,7 +83,7 @@ router.post(
         return;
       }
 
-      const fields = pick(body, ALLOWED_FIELDS);
+      const fields = canonicalizeAddressFields(pick(body, ALLOWED_FIELDS));
       if (!fields.to) fields.to = "@public";
 
       const group = await Group.create({
@@ -120,7 +121,7 @@ router.patch(
         return;
       }
 
-      const fields = pick(body, ALLOWED_FIELDS);
+      const fields = canonicalizeAddressFields(pick(body, ALLOWED_FIELDS));
       Object.assign(group, fields);
       await group.save();
 

@@ -20,7 +20,7 @@
 import { getSetting } from "#methods/settings/cache.js";
 
 export function canonicalTo(value, { default: fallback = "@public", domain } = {}) {
-  const d = (domain || getSetting("domain") || "").toLowerCase();
+  const d = (domain || getSetting("domain") || process.env.DOMAIN || "").toLowerCase();
   const v = typeof value === "string" ? value.trim() : "";
   const low = v.toLowerCase();
 
@@ -28,7 +28,9 @@ export function canonicalTo(value, { default: fallback = "@public", domain } = {
 
   // Loose synonyms → canonical.
   if (low === "public" || low === "@public") return "@public";
-  if (low === "server" || low === "@server") return d ? `@${d}` : "@public";
+  // Never widen: with no domain known, leave "server" as-is rather than
+  // turning a server-only choice into public (2026-11-29 audit).
+  if (low === "server" || low === "@server") return d ? `@${d}` : "@server";
   if (d && low === d) return `@${d}`; // bare "kwln.social" → "@kwln.social"
   if (low === "true" || low === "false") return fallback; // boolean garbage
 
@@ -53,4 +55,15 @@ export function canonicalAudience({ to, canReply, canReact }, { domain, toFallba
     canReply: canReply === undefined ? undefined : canonicalTo(canReply, { default: nTo, domain }),
     canReact: canReact === undefined ? undefined : canonicalTo(canReact, { default: nTo, domain }),
   };
+}
+
+// Normalize whichever addressing fields are present in a patch, in place.
+// For admin routes that accept raw form values ("@server" etc. -- the admin
+// forms sent that literal and it was stored as-is, making server-only items
+// unreachable; 2026-11-29 audit).
+export function canonicalizeAddressFields(fields) {
+  for (const k of ["to", "canReply", "canReact"]) {
+    if (fields && fields[k] !== undefined && fields[k] !== null) fields[k] = canonicalTo(fields[k]);
+  }
+  return fields;
 }

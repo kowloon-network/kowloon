@@ -5,6 +5,7 @@ import makeCollection from "../utils/makeCollection.js";
 import { Page, FeedItems } from "#schema";
 import { getSetting } from "#methods/settings/cache.js";
 import { getServerActor } from "#methods/settings/schemaHelpers.js";
+import { canonicalizeAddressFields } from "#methods/parse/canonicalTo.js";
 import resolveAttachments from "#methods/files/resolveAttachment.js";
 
 const router = express.Router({ mergeParams: true });
@@ -122,7 +123,7 @@ router.post(
       const domain = getSetting("domain");
       const serverActorId = getSetting("actorId") || `@${domain}`;
 
-      const fields = pick(body, ALLOWED_FIELDS);
+      const fields = canonicalizeAddressFields(pick(body, ALLOWED_FIELDS));
 
       // Default visibility to public if not specified
       if (!fields.to) fields.to = "@public";
@@ -162,7 +163,7 @@ router.patch(
         return;
       }
 
-      const fields = pick(body, ALLOWED_FIELDS);
+      const fields = canonicalizeAddressFields(pick(body, ALLOWED_FIELDS));
       if (fields.attachments) {
         fields.attachments = await resolveAttachments(fields.attachments);
       }
