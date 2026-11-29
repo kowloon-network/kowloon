@@ -12,6 +12,18 @@ import MediaJob from '#schema/MediaJob.js';
 import { canonicalTo } from '#methods/parse/canonicalTo.js';
 import isServerAdmin from '#methods/auth/isServerAdmin.js';
 import getSettings from '#methods/settings/get.js';
+
+// Thumbnail sizes come from the client; only these are made, at most four
+// (2026-11-29 audit: any list was accepted, so one upload could ask for
+// thousands of resizes).
+const THUMBNAIL_SIZES = [100, 200, 400, 600, 800, 1200];
+function allowedThumbnailSizes(raw) {
+  let asked;
+  try { asked = raw ? JSON.parse(raw) : null; } catch { asked = null; }
+  if (!Array.isArray(asked)) return [200, 400];
+  const ok = [...new Set(asked.map(Number).filter((n) => THUMBNAIL_SIZES.includes(n)))].slice(0, 4);
+  return ok.length ? ok : [200, 400];
+}
 import { parseFocus, detectFocus } from '#methods/files/focusPoint.js';
 
 const MAX_IMAGE_DIMENSION = 2048
@@ -154,7 +166,7 @@ async function handleUpload({ req, body, user, setStatus, set }) {
             summary,
             contentType: mimeType,
             generateThumbnail,
-            thumbnailSizes: thumbnailSizes ? JSON.parse(thumbnailSizes) : [200, 400],
+            thumbnailSizes: allowedThumbnailSizes(thumbnailSizes),
             isPublic: false,
           })
         : await storage.uploadStream(createReadStream(tempPath), {

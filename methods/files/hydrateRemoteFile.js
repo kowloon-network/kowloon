@@ -61,6 +61,31 @@ async function isAllowedBytesUrl(url, domain) {
 
 const FRESH_MS = 24 * 60 * 60 * 1000; // re-fetch a shadow's meta at most daily
 const REMOTE_CACHE_PREFIX = "remote-cache";
+// Largest remote file we'll copy locally; bigger ones are served by the
+// origin instead.
+const REMOTE_BYTES_MAX = 100 * 1024 * 1024;
+
+// Read a response body, giving up (null) once it passes `max` bytes.
+async function readCapped(res, max) {
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > max ? null : buf;
+  }
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks);
+}
 
 // Fetch a remote file's bytes and store them locally. Returns the new
 // storageKey, or null on any failure (non-fatal — retried on next hydration,
@@ -78,7 +103,12 @@ async function fetchAndStoreBytes({ fileId, url, mediaType, extension, actorId, 
     const { headers } = await signHttpRequest({ method: "GET", url });
     const res = await fetcher(url, { headers });
     if (!res.ok) return null;
-    const buffer = Buffer.from(await res.arrayBuffer());
+    // Size cap (2026-11-29 audit): the whole body used to be read into
+    // memory with no limit, so a hostile server could exhaust the app's RAM.
+    const declared = Number(res.headers?.get?.("content-length") || 0);
+    if (declared > REMOTE_BYTES_MAX) return null;
+    const buffer = await readCapped(res, REMOTE_BYTES_MAX);
+    if (!buffer) return null;
     const storage = await getStorageAdapter();
     const safeName = fileId.replace(/[^a-zA-Z0-9]/g, "_") + (extension ? `.${extension}` : "");
     const result = await storage.upload(buffer, {

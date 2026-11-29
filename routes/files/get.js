@@ -50,7 +50,11 @@ export default route(async ({ req, params, query, setStatus, set }) => {
         return;
       }
 
-      const expiresIn = parseInt(query.expiresIn || '3600', 10);
+      // Capped at an hour (2026-11-29 audit: any lifetime was accepted, so a
+      // viewer could mint a link to restricted media that outlived their
+      // access by decades).
+      const asked = parseInt(query.expiresIn || '3600', 10);
+      const expiresIn = Math.min(Math.max(Number.isFinite(asked) ? asked : 3600, 60), 3600);
       const protocol = req.headers['x-forwarded-proto'] || 'https';
       const signedUrl = buildFileUrl({
         fileId: file.id,
