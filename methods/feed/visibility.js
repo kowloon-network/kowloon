@@ -66,45 +66,129 @@ export async function isGroupVisibleTo(groupId, viewerId) {
   return false;
 }
 
+// ---------------------------------------------------------------------------
+// LIVE audience check for posts that live on THIS server (2026-11-29 redesign)
+//
+// Who may see a local post is decided from the post's CURRENT audience
+// (the raw `to` on the Post/Reply/Page/Bookmark, not the coarse FeedItems
+// copy) and CURRENT memberships, on every view. FeedFanOut rows only decide
+// what appears in a timeline; they are no longer permission. Before this a
+// FanOut row, written once at delivery, was treated as a permanent grant:
+// people removed from a circle, kicked from a group, or cut out by an
+// audience change kept seeing the posts.
+//
+// Remote posts still rely on FanOut: the origin server is the authority on
+// who is in ITS circles, and tells us via the pull.
+//
+// `ctx` is an optional per-request memo ({}) so a page of posts doesn't
+// repeat the same membership lookups.
+// ---------------------------------------------------------------------------
+const RAW_MODELS = { Post, Page, Bookmark };
+
+function memo(ctx, key, fn) {
+  if (!ctx) return fn();
+  ctx.__vis ??= new Map();
+  if (!ctx.__vis.has(key)) ctx.__vis.set(key, fn());
+  return ctx.__vis.get(key);
+}
+
+async function rawAudience(item, ctx) {
+  const Model = RAW_MODELS[item.objectType];
+  if (!Model) return undefined;
+  return memo(ctx, `raw:${item.id}`, async () => {
+    const doc = await Model.findOne({ id: item.id }).select("to deletedAt").lean();
+    if (!doc) return null;
+    if (doc.deletedAt) return { deleted: true };
+    return { to: typeof doc.to === "string" ? doc.to.trim() : "" };
+  });
+}
+
+async function isCircleMember(circleId, viewerId, ctx) {
+  return memo(ctx, `circle:${circleId}:${viewerId}`, async () =>
+    Boolean(await Circle.exists({ id: circleId, "members.id": viewerId })));
+}
+
+// Has the author blocked the viewer? Blocked people never see a local
+// author's restricted posts, whatever circle they were left in.
+async function authorBlocksViewer(authorId, viewerId, ctx) {
+  if (!authorId || !viewerId || authorId === viewerId) return false;
+  return memo(ctx, `blocks:${authorId}:${viewerId}`, async () => {
+    const author = await User.findOne({ id: authorId }).select("circles.blocked").lean();
+    const blocked = author?.circles?.blocked;
+    if (!blocked) return false;
+    return Boolean(await Circle.exists({ id: blocked, "members.id": viewerId }));
+  });
+}
+
+function isLocalViewerId(viewerId) {
+  const { domain } = getServerSettings();
+  return Boolean(viewerId && domain && viewerId.toLowerCase().endsWith(`@${domain.toLowerCase()}`));
+}
+
+// Evaluate a raw `to` for this viewer, live.
+async function audienceAllows(to, item, viewerId, ctx) {
+  const t = (to || "").trim();
+  if (t === "@public" || t === "public") return true;
+  if (!viewerId) return false;
+  // Empty `to` means server-wide (methods/visibility/helpers.js convention).
+  if (!t || t === "server" || t === "@server") return isLocalViewerId(viewerId);
+  if (t.startsWith("group:")) return isGroupVisibleTo(t, viewerId);
+  if (t.startsWith("circle:")) return isCircleMember(t, viewerId, ctx);
+  // "@user@domain" = only that person; "@domain" = that server's members.
+  if (t.startsWith("@")) {
+    if (t.indexOf("@", 1) !== -1) return viewerId === t;
+    return viewerId.toLowerCase().endsWith(`@${t.slice(1).toLowerCase()}`);
+  }
+  return false;
+}
+
 /**
  * Check if viewer can see a FeedItems item
  * @param {Object} feedCacheItem - FeedItems document
  * @param {string|null} viewerId - Viewer's ID (null = anonymous)
- * @param {Object} [context] - Unused; kept for call-site compatibility
+ * @param {Object} [ctx] - optional per-request memo object
  * @returns {Promise<boolean>}
  */
-export async function canView(feedCacheItem, viewerId, context = {}) { // eslint-disable-line no-unused-vars -- context kept for callers
+export async function canView(feedCacheItem, viewerId, ctx = null) {
   const { to } = feedCacheItem;
+  const isAuthor = Boolean(viewerId && feedCacheItem.actorId === viewerId);
+
+  // Local posts: the live check is the only rule.
+  if (feedCacheItem.origin === "local") {
+    if (isAuthor) return true;
+    const raw = await rawAudience(feedCacheItem, ctx);
+    if (raw?.deleted) return false;
+    if (raw && raw.to !== undefined) {
+      const open = raw.to === "@public" || raw.to === "public";
+      if (!open && (await authorBlocksViewer(feedCacheItem.actorId, viewerId, ctx))) return false;
+      return audienceAllows(raw.to, feedCacheItem, viewerId, ctx);
+    }
+    // No raw source (e.g. a Reply, whose audience is its parent's, or an
+    // object type without a stored `to`): fall through to the coarse rules.
+  }
 
   // "public" → everyone can see
   if (to === "public" || to === "@public") {
     return true;
   }
 
-  // "server" → local users only (or expose to all if you want)
+  // "server" → local users only
   if (to === "server") {
-    if (!viewerId) return false; // Anonymous can't see server-only
-    const { domain } = getServerSettings();
-    const isLocalViewer = viewerId
-      ?.toLowerCase()
-      .endsWith(`@${domain?.toLowerCase()}`);
-    return isLocalViewer;
+    if (!viewerId) return false;
+    return isLocalViewerId(viewerId);
   }
 
   // "audience" → depends on origin
   if (to === "audience") {
-    if (viewerId && feedCacheItem.actorId === viewerId) return true; // owner always sees own posts
-    // Group-addressed items: writeFeedItems coarsens group:<id> to "audience",
-    // but enqueueFanOut writes public/server groups as ONE @public/@server row
-    // (never a per-viewer row), so the FanOut lookup below denied every
-    // non-author member. Evaluate the group's own policy + live membership
-    // instead (also lets members who joined after the post see it).
+    if (isAuthor) return true;
+    // Group-addressed items: evaluate the group's own policy + live
+    // membership (also lets members who joined after the post see it).
     if (feedCacheItem.group && (await isGroupVisibleTo(feedCacheItem.group, viewerId))) {
       return true;
     }
     if (!viewerId) return false;
-    // FeedFanOut is authoritative for both local and remote audience posts
-    // (remote group posts create per-user FeedFanOut records via enqueueFanOut)
+    // Remote audience posts: the origin server decided the recipients and
+    // told us via FeedFanOut.
     return isInFanOutAudience(feedCacheItem.id, viewerId);
   }
 

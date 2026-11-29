@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import { FeedItems, FeedFanOut, Circle, User } from "#schema";
 import logger from "#methods/utils/logger.js";
 import { getServerSettings } from "#methods/settings/schemaHelpers.js";
+import { canView } from "#methods/feed/visibility.js";
 import { getExclusionSets, domainExclusionRegex } from "#methods/visibility/context.js";
 
 function extractDomain(str) {
@@ -308,6 +309,7 @@ export default async function getTimeline({
   if (kinds.length > 0) itemFilter["object.attachments.kind"] = { $in: kinds };
 
   let cursor = parseTimelineCursor(before);
+  const visCtx = {}; // per-request memo for canView
   const picked = []; // FeedItems in FanOut order
   const seen = new Set();
   let lastRow = null;
@@ -336,6 +338,10 @@ export default async function getTimeline({
       const doc = byId.get(row.feedItemId);
       if (doc && !seen.has(doc.id)) {
         seen.add(doc.id);
+        // A FanOut row only says "this was delivered to you"; whether you may
+        // still see it is decided live (circle/group membership, blocks,
+        // the post's current audience) -- see canView (2026-11-29).
+        if (!(await canView(doc, viewerId, visCtx))) continue;
         picked.push(doc);
         if (picked.length >= pageSize) break;
       }

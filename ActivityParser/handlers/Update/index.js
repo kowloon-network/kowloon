@@ -165,7 +165,34 @@ async function updateFeedItems(updated, objectType, patchFields) {
         : "audience";
     }
 
+    // Moving a post into or out of a group keeps the group listing in step
+    // (the audit found posts moved out of a group stayed listed in it).
+    if (patchFields.to !== undefined) {
+      const raw = String(updated.to || "").trim();
+      cacheUpdate.group = raw.startsWith("group:") ? raw : null;
+    }
+
     await FeedItems.findOneAndUpdate({ id: updated.id }, { $set: cacheUpdate });
+
+    // Audience changed: re-deliver to the NEW audience. Old FanOut rows go
+    // (they only drive timelines -- visibility itself is checked live in
+    // canView, so a narrowed post is already hidden from the old audience),
+    // and fan-out runs again so a widened audience actually receives it.
+    if (patchFields.to !== undefined) {
+      const { FeedFanOut } = await import("#schema");
+      await FeedFanOut.deleteMany({ feedItemId: updated.id });
+      const { default: enqueueFeedFanOut } = await import("#methods/feed/enqueueFanOut.js");
+      await enqueueFeedFanOut({
+        feedItemId: updated.id,
+        objectType,
+        actorId: updated.actorId,
+        audience: {
+          to: updated.to,
+          canReply: updated.canReply || "public",
+          canReact: updated.canReact || "public",
+        },
+      });
+    }
   } catch (err) {
     console.error(`FeedItems update failed for ${updated.id}:`, err.message);
   }
