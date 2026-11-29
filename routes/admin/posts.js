@@ -6,6 +6,8 @@ import { Post, FeedItems } from "#schema";
 import writeFeedItems from "#methods/feed/writeFeedItems.js";
 import { getSetting } from "#methods/settings/cache.js";
 import { getServerActor } from "#methods/settings/schemaHelpers.js";
+import takeDown from "#methods/moderation/takeDown.js";
+import { canonicalizeAddressFields } from "#methods/parse/canonicalTo.js";
 import resolveAttachments from "#methods/files/resolveAttachment.js";
 
 const router = express.Router({ mergeParams: true });
@@ -96,7 +98,7 @@ router.post(
         return;
       }
 
-      const fields = pick(body, ALLOWED_FIELDS);
+      const fields = canonicalizeAddressFields(pick(body, ALLOWED_FIELDS));
       if (!fields.type) fields.type = "Note";
       if (!fields.to) fields.to = "@public";
       if (fields.attachments) {
@@ -123,10 +125,12 @@ router.patch(
   "/:id",
   route(
     async ({ params, body, set, setStatus }) => {
+      // Full doc (attachments included): writeFeedItems below rewrites the
+      // feed copy from it, and without them the post lost its media in feeds.
       const post = await Post.findOne({
         id: decodeURIComponent(params.id),
         deletedAt: null,
-      }).select("-attachments");
+      });
 
       if (!post) {
         setStatus(404);
@@ -140,7 +144,7 @@ router.patch(
         return;
       }
 
-      const fields = pick(body, ALLOWED_FIELDS);
+      const fields = canonicalizeAddressFields(pick(body, ALLOWED_FIELDS));
       if (fields.attachments) {
         fields.attachments = await resolveAttachments(fields.attachments);
       }
@@ -169,9 +173,11 @@ router.delete(
         return;
       }
 
+      // Shared takedown (methods/moderation/takeDown.js): out of every feed,
+      // media hidden (hard: text + files removed now). Setting deletedAt
+      // alone left the post live everywhere (2026-11-29 audit).
       if (query.fullDelete === "true") {
-        await FeedItems.deleteMany({ id: post.id });
-        await Post.deleteOne({ id: post.id });
+        await takeDown("Post", post.id, { by: adminUser.id, hard: true });
         set("ok", true);
         set("hardDeleted", true);
         return;
@@ -183,12 +189,11 @@ router.delete(
         return;
       }
 
-      post.deletedAt = new Date();
-      post.deletedBy = adminUser.id;
-      await post.save();
+      await takeDown("Post", post.id, { by: adminUser.id });
+      const after = await Post.findOne({ id: post.id }).lean();
 
       set("ok", true);
-      set("post", sanitize(post.toObject()));
+      set("post", sanitize(after));
     },
     { allowUnauth: false }
   )
@@ -199,7 +204,7 @@ router.post(
   "/:id/restore",
   route(
     async ({ params, set, setStatus }) => {
-      const post = await Post.findOne({ id: decodeURIComponent(params.id) }).select("-attachments");
+      const post = await Post.findOne({ id: decodeURIComponent(params.id) });
 
       if (!post) {
         setStatus(404);
@@ -211,6 +216,9 @@ router.post(
       post.deletedBy = null;
       if (post.type === "Tombstone") post.type = "Note";
       await post.save();
+      // Bring back the media a soft takedown hid.
+      const { File } = await import("#schema");
+      await File.updateMany({ parentObject: post.id, deletedAt: { $ne: null } }, { $set: { deletedAt: null } });
 
       await writeFeedItems(post.toObject(), "Post");
 

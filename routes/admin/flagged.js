@@ -7,6 +7,7 @@ import createNotification from "#methods/notifications/create.js";
 import { getSetting } from "#methods/settings/cache.js";
 import { addToList, BlocklistError } from "#methods/moderation/blocklist.js";
 import { isStaff } from "#methods/auth/staffPolicy.js";
+import takeDown from "#methods/moderation/takeDown.js";
 import { applyModeratorWarning, notifyAuthorOfWarning } from "#methods/moderation/contentWarning.js";
 
 const router = express.Router({ mergeParams: true });
@@ -293,14 +294,18 @@ router.post(
         return;
       }
 
-      const model = MODELS[flag.targetType];
-      const target = model ? await model.findOne({ id: flag.target }) : null;
-      if (target && !target.deletedAt) {
-        target.deletedAt = new Date();
-        target.deletedBy = adminUser.id;
-        await target.save();
-        if (flag.targetType === "Reply" && target.target) {
-          await Post.updateOne({ id: target.target }, { $inc: { replyCount: -1 } }).catch(() => {});
+      // Shared takedown: out of every feed, media hidden, reply counts kept
+      // right (methods/moderation/takeDown.js). Setting deletedAt alone left
+      // reported posts live everywhere (2026-11-29 audit).
+      if (["Post", "Reply", "Page", "Bookmark"].includes(flag.targetType)) {
+        await takeDown(flag.targetType, flag.target, { by: adminUser.id });
+      } else {
+        const model = MODELS[flag.targetType];
+        const target = model ? await model.findOne({ id: flag.target }) : null;
+        if (target && !target.deletedAt) {
+          target.deletedAt = new Date();
+          target.deletedBy = adminUser.id;
+          await target.save();
         }
       }
 
@@ -361,18 +366,17 @@ router.post(
         return;
       }
 
-      const model = MODELS[flag.targetType];
+      // Hard delete: text and media removed now; an empty tombstone stays so
+      // other servers learn it's gone (deleting the row hid that from them,
+      // and left its photos served forever -- 2026-11-29 audit).
       let targetFound = false;
-      if (model) {
-        const targetDoc = await model.findOne({ id: flag.target }).select("target");
-        if (targetDoc) {
+      if (["Post", "Reply", "Page", "Bookmark"].includes(flag.targetType)) {
+        const r = await takeDown(flag.targetType, flag.target, { by: adminUser.id, hard: true });
+        targetFound = Boolean(r.ok);
+      } else {
+        const model = MODELS[flag.targetType];
+        if (model && (await model.findOne({ id: flag.target }).select("_id"))) {
           targetFound = true;
-          if (flag.targetType === "Post") {
-            await FeedItems.deleteMany({ id: flag.target }).catch(() => {});
-          }
-          if (flag.targetType === "Reply" && targetDoc.target) {
-            await Post.updateOne({ id: targetDoc.target }, { $inc: { replyCount: -1 } }).catch(() => {});
-          }
           await model.deleteOne({ id: flag.target });
         }
       }
