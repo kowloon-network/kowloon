@@ -165,6 +165,26 @@ export async function getFederationTargets(activity) {
   return { shouldFederate: true, scope: "domain", domains: [parsed.domain] };
 }
 
+// Visibility + block check for react targets that aren't posts/replies.
+async function checkOtherReactTarget(targetId, actorId) {
+  const { Group, Circle, Bookmark, Page } = await import("#schema");
+  const { canSeeAudience, isGroupVisibleTo } = await import("#methods/feed/visibility.js");
+  const prefix = String(targetId || "").split(":")[0];
+  const NOT_FOUND = "React: target not found";
+  if (prefix === "group") {
+    const g = await Group.findOne({ id: targetId, deletedAt: null }).select("circles.blocked").lean();
+    if (!g) return NOT_FOUND;
+    if (g.circles?.blocked && (await Circle.exists({ id: g.circles.blocked, "members.id": actorId }))) return NOT_FOUND;
+    return (await isGroupVisibleTo(targetId, actorId)) ? null : NOT_FOUND;
+  }
+  const Model = { circle: Circle, bookmark: Bookmark, page: Page }[prefix];
+  if (!Model) return null; // other types: unchanged behaviour
+  const doc = await Model.findOne({ id: targetId, deletedAt: null }).select("actorId ownerId to").lean();
+  if (!doc) return NOT_FOUND;
+  const ownerId = doc.ownerId || doc.actorId;
+  return (await canSeeAudience({ ownerId, to: doc.to }, actorId)) ? null : NOT_FOUND;
+}
+
 export default async function React(activity, ctx = {}) {
   try {
     const validation = validate(activity);
@@ -208,6 +228,12 @@ export default async function React(activity, ctx = {}) {
         if (!authz.ok) {
           return { activity, error: authz.message, status: authz.status };
         }
+      } else {
+        // Group / Circle / Bookmark / Page targets (2026-11-29 audit: these
+        // had no check at all, so anyone could react to a private bookmark
+        // or a group that blocked them, and confirm it existed).
+        const refusal = await checkOtherReactTarget(targetId, actorId);
+        if (refusal) return { activity, error: refusal, status: 403 };
       }
     }
 

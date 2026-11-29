@@ -48,6 +48,20 @@ export default async function createNotification(params) {
       return null;
     }
 
+    // Never notify someone about a person they've blocked or muted
+    // (2026-11-29 audit: mentions, replies-to-replies and reactions all
+    // reached blockers). One check here covers every caller.
+    if (actorId && recipientId) {
+      const recipient = await User.findOne({ id: recipientId })
+        .select("circles.blocked circles.muted")
+        .lean();
+      const lists = [recipient?.circles?.blocked, recipient?.circles?.muted].filter(Boolean);
+      if (lists.length) {
+        const { Circle } = await import("#schema");
+        if (await Circle.exists({ id: { $in: lists }, "members.id": actorId })) return null;
+      }
+    }
+
     // Fetch actor info for display. Callers fanning one actor out to many
     // recipients pass `actor` (an { id, profile } lean doc) to skip a
     // re-fetch per recipient.

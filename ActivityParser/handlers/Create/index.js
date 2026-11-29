@@ -1,6 +1,7 @@
 // /ActivityParser/handlers/Create/index.js
 
 import { applyContentWarningFields } from "#methods/contentWarnings.js";
+import canAddress from "#methods/visibility/canAddress.js";
 import normalizeLocation from "#methods/parse/normalizeLocation.js";
 import {
   Bookmark,
@@ -241,6 +242,10 @@ export default async function Create(activity) {
         return { activity, error: "Create: only a server admin can create Pages" };
       }
     }
+    if (inbound && type === "Group") {
+      // Groups are server-only for beta: a remote server can't plant one here.
+      return { activity, error: "Create: Groups are not accepted over federation" };
+    }
     if (inbound && type === "Bookmark") {
       // Bookmarks are personal and never federate.
       return { activity, error: "Create: Bookmarks are not accepted over federation" };
@@ -463,6 +468,12 @@ export default async function Create(activity) {
       }
     }
 
+    // Are you allowed to send this here? (methods/visibility/canAddress.js)
+    if (["Post", "Bookmark", "Group", "Circle"].includes(type)) {
+      const refusal = await canAddress(activity.actorId, activity.object.to, { inbound });
+      if (refusal) return { activity, error: `Create: ${refusal}` };
+    }
+
     // Content warning: known categories only, short note, never addedBy
     // (that marks a moderator's warning and is set only by the admin route).
     if (type === "Post") {
@@ -638,7 +649,9 @@ export default async function Create(activity) {
       }
       if (fileIds.size > 0) {
         await File.updateMany(
-          { id: { $in: [...fileIds] }, $or: [{ parentObject: { $exists: false } }, { parentObject: null }] },
+          // Only the author's OWN uploads (2026-11-29 audit: anyone could
+          // claim someone else's not-yet-posted file and change who sees it).
+          { id: { $in: [...fileIds] }, actorId: activity.actorId, $or: [{ parentObject: { $exists: false } }, { parentObject: null }] },
           { $set: { parentObject: created.id } },
         );
       }

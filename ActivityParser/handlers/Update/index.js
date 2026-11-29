@@ -324,6 +324,14 @@ export default async function Update(activity) {
       // we only touch what's provided, so pass each through canonicalTo directly.
       if (activity.object.to !== undefined) {
         activity.object.to = canonicalTo(activity.object.to);
+        // Same rule as Create: you may only move it somewhere you could have
+        // posted it. Judged for the object's owner (an admin editing someone
+        // else's post can't re-address it into a group that owner isn't in).
+        if (parsed.type !== "User") {
+          const { default: canAddress } = await import("#methods/visibility/canAddress.js");
+          const refusal = await canAddress(current.actorId, activity.object.to);
+          if (refusal) return { activity, error: `Update: ${refusal}` };
+        }
       }
       // true/false here is the VIEWER'S capability from GET /posts/:id, echoed
       // back by an edit form -- never an addressing choice. canonicalTo would
@@ -633,6 +641,25 @@ export default async function Update(activity) {
     }
 
     // 7. Sync FeedItems cache
+    // Files added by this edit get linked to the object, as on Create, so
+    // their visibility follows it (2026-11-29 audit). Author's own uploads
+    // only, and never re-parenting a file already attached elsewhere.
+    if (patch.image !== undefined || Array.isArray(patch.attachments)) {
+      const fileIds = new Set();
+      if (typeof patch.image === "string" && patch.image.startsWith("file:")) fileIds.add(patch.image);
+      for (const a of patch.attachments || []) {
+        const fid = typeof a === "string" ? a : a?.fileId || a?.id;
+        if (typeof fid === "string" && fid.startsWith("file:")) fileIds.add(fid);
+      }
+      if (fileIds.size && updated?.id) {
+        const { File } = await import("#schema");
+        await File.updateMany(
+          { id: { $in: [...fileIds] }, actorId: current.actorId, $or: [{ parentObject: { $exists: false } }, { parentObject: null }] },
+          { $set: { parentObject: updated.id } }
+        );
+      }
+    }
+
     await updateFeedItems(updated, parsed.type, patch);
 
     // 8. For local User profile updates, propagate name/icon to all denormalized actor copies

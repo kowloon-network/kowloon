@@ -143,6 +143,19 @@ async function audienceAllows(to, item, viewerId, ctx) {
 }
 
 /**
+ * Can this viewer see an object with this owner and raw `to`? For object
+ * types that aren't FeedItems-backed (Group, Circle, Bookmark, Page): same
+ * live audience rule as canView, plus the owner's block list.
+ */
+export async function canSeeAudience({ ownerId, to }, viewerId, ctx = null) {
+  if (viewerId && ownerId === viewerId) return true;
+  const t = typeof to === "string" ? to.trim() : "";
+  const open = t === "@public" || t === "public";
+  if (!open && (await authorBlocksViewer(ownerId, viewerId, ctx))) return false;
+  return audienceAllows(t, null, viewerId, ctx);
+}
+
+/**
  * Check if viewer can see a FeedItems item
  * @param {Object} feedCacheItem - FeedItems document
  * @param {string|null} viewerId - Viewer's ID (null = anonymous)
