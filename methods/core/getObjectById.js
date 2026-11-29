@@ -5,6 +5,25 @@ import getSettings from "#methods/settings/get.js";
 import { getServerActor } from "#methods/settings/schemaHelpers.js";
 import { safeFetch } from "#methods/utils/safeUrl.js";
 
+// SECURITY (2026-11-29 audit): whatever a remote server sends back is
+// attacker-controlled. These fields must never be written into our database
+// from a remote payload: credentials, keys, account state, and Mongo
+// internals. Without this, a hostile server's /resolve reply could set the
+// password hash or private key on a cached record.
+const REMOTE_DENY_FIELDS = [
+  "_id", "__v",
+  "password", "passwordResetToken", "passwordResetExpires",
+  "emailVerificationToken", "emailVerificationExpires",
+  "privateKey", "privateKeyPem",
+  "email", "emailVerified", "tokensValidAfter", "active",
+  "prefs", "acceptedTerms", "acknowledgedRules", "lastLogin",
+];
+function scrubRemotePayload(payload) {
+  const out = { ...payload };
+  for (const k of REMOTE_DENY_FIELDS) delete out[k];
+  return out;
+}
+
 // ---------- Errors ----------
 export class NotFound extends Error {
   constructor(msg) {
@@ -301,7 +320,7 @@ export default async function getObjectById(
         // which 404s profile views and poisons circle membership references.
         const actorUrl = typeof payload.id === "string" ? payload.id : undefined;
         const patch = {
-          ...payload,
+          ...scrubRemotePayload(payload),
           id: idStr,
           username:
             payload.username || payload.preferredUsername || handle.username,
@@ -448,14 +467,27 @@ export default async function getObjectById(
     // Unwrap Kowloon API envelope { ok, item } if present
     const payload = raw?.item || raw;
 
+    // SECURITY (2026-11-29 audit): the reply must be the object we asked for.
+    // This used to upsert by the REPLY's id, so a hostile server answering a
+    // lookup of "post:x@evil" with id "@admin@ours" overwrote our local admin.
+    if (payload?.id && payload.id !== idStr) {
+      throw new UpstreamError(
+        `Remote ${parsedDomain} answered ${idStr} with a different id`,
+        502
+      );
+    }
+
     let hydrated = payload;
     if (hydrateRemoteIntoDB) {
       const now = new Date().toISOString();
       hydrated = await entry.model
         .findOneAndUpdate(
-          { id: payload.id || idStr },
+          // Keyed on the id we asked for, which is on parsedDomain (never ours:
+          // local ids take the local branch above).
+          { id: idStr },
           {
-            ...payload,
+            ...scrubRemotePayload(payload),
+            id: idStr,
             originDomain: parsedDomain,
             etag,
             lastFetchedAt: now,

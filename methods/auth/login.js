@@ -29,7 +29,12 @@ export default async function login(input, maybePassword = "") {
   // password), throwing a raw bcrypt "Illegal arguments: string, undefined"
   // when comparing against its undefined password field instead of a clean
   // "Invalid credentials".
-  const query = actorId ? { id: actorId } : { username, originDomain: getSetting("domain") };
+  // Both lookups are scoped to LOCAL accounts (2026-11-29 audit): an id
+  // lookup used to match cached remote users too, which have no business
+  // being logged into here.
+  const query = actorId
+    ? { id: actorId, originDomain: getSetting("domain") }
+    : { username, originDomain: getSetting("domain") };
   const userDoc = await User.findOne(query)
     .select(
       "id username type profile prefs publicKey password lastLogin circles email emailVerified active"
