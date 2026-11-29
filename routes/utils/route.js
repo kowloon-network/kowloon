@@ -165,14 +165,13 @@ async function attachUserFromToken(req) {
     const localDomain = String(issuerDomain || "").toLowerCase();
     const u = payload.user || { id };
 
-    if (u.visiting) {
-      // Foreign identity browsing this server (see isVisitingSessionValid).
-      if (await isVisitingSessionValid(u, localDomain)) {
-        req.user = u;
-        if (DEV) console.log(`ROUTE auth: attached (visiting) → ${u.id}`);
-        return true;
-      }
-      if (DEV) console.warn(`ROUTE auth: visiting session rejected → ${id}`);
+    // Cross-server sign-in is SWITCHED OFF (Josh, 2026-11-29): every request
+    // is either one of our own users, another server signing with its key,
+    // or anonymous. Visiting sessions (a foreign user browsing here) and
+    // scope:"visiting" access tokens (a foreign server acting for one of our
+    // users) are refused outright, whatever their signature says.
+    if (u.visiting || u.scope === "visiting" || payload.scope === "visiting") {
+      if (DEV) console.warn(`ROUTE auth: cross-server sign-in is off -> ${id}`);
       return false;
     }
 

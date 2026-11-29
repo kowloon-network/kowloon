@@ -7,9 +7,16 @@ import revoke from "./revoke.js";
 
 const router = express.Router({ mergeParams: true });
 
-router.post("/authorize", authorize); // local session required — mints a code
-router.use("/token", token); // S2S only — HTTP-signature authenticated
-router.post("/exchange", exchange); // consumer-side code exchange (unauthenticated)
+// Cross-server sign-in is SWITCHED OFF (Josh, 2026-11-29: "weird and clunky
+// and obviously prone to failure points"). Remote users see public data and
+// do everything else through their own server. The handlers are kept so the
+// feature can be brought back deliberately; nothing mints codes or tokens.
+const off = (_req, res) =>
+  res.status(410).json({ error: "Signing in from another server isn't available." });
+router.all("/authorize", off);
+router.use("/token", off);
+router.all("/exchange", off);
+void authorize; void token; void exchange;
 router.get("/grants", grants); // local session required — list active grants
 router.post("/revoke", revoke); // local session required — revoke one domain's grant
 

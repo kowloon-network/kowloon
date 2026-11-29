@@ -184,7 +184,9 @@ test("refuses an admin's scope:visiting token", async () => {
     body: { username: "evilmade", password: "evilmadepass" },
   });
 
-  expect(status).toBe(403);
-  expect(json.error).toMatch(/visiting session/i);
+  // Cross-server sign-in is switched off (2026-11-29): visiting tokens are
+  // refused at authentication, before any route runs.
+  expect([401, 403]).toContain(status);
+  expect(json.error).toBeTruthy();
   expect(await User.findOne({ username: "evilmade" }).lean()).toBeNull();
 });

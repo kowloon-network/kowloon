@@ -123,8 +123,10 @@ test("refuses a scope:visiting token", async () => {
     body: { currentPassword: "frankpassword", newPassword: "takenoveracct" },
   });
 
-  expect(status).toBe(403);
-  expect(json.error).toMatch(/visiting session/i);
+  // Cross-server sign-in is switched off (2026-11-29): visiting tokens are
+  // refused at authentication, before any route runs.
+  expect([401, 403]).toContain(status);
+  expect(json.error).toBeTruthy();
 
   // And Frank's password is untouched.
   const frank = new TestClient({ baseURL: global.__TEST_BASE_URL__ });
