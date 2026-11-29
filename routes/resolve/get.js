@@ -63,9 +63,20 @@ export default route(async ({ req, query, set, setStatus }) => {
 
     // Actors (User/Person/Group/etc.) are always publicly resolvable for federation
     const objectType = result.object.type || result.object.objectType || "";
-    const isActor = /^(User|Person|Group|Service|Application|Organization)$/i.test(objectType);
+    // Groups are NOT public actors here (2026-11-29 audit): a private or
+    // server-only group's full record, internal circle ids included, was
+    // handed to anyone. They follow the group's own visibility rule.
+    const isGroup = String(result.object.id || id).startsWith("group:") || /^Group$/i.test(objectType);
+    const isActor = !isGroup && /^(User|Person|Service|Application|Organization)$/i.test(objectType);
 
-    if (!isActor) {
+    if (isGroup) {
+      const { isGroupVisibleTo } = await import("#methods/feed/visibility.js");
+      if (!(await isGroupVisibleTo(result.object.id || id, viewerId))) {
+        setStatus(404);
+        set("error", "Object not found");
+        return;
+      }
+    } else if (!isActor) {
       // Check visibility permissions for non-actor objects
       const ctx = await getViewerContext(viewerId);
       const canView = await canSeeObject(result.object, ctx);
