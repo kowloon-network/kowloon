@@ -72,10 +72,26 @@ router.post("/", async (req, res) => {
       const consumed = await consumeRefreshToken({ rawToken: rawRefresh, clientDomain });
       if (!consumed) return res.status(400).json({ error: "invalid_grant" });
 
-      const user = await User.findOne({ id: consumed.userId }).select("id username profile").lean();
+      const user = await User.findOne({ id: consumed.userId })
+        .select("id username profile active tokensValidAfter createdAt")
+        .lean();
       if (!user) return res.status(400).json({ error: "invalid_grant", error_description: "User not found" });
+      // The grant must still be good for THIS account: not closed, not
+      // signed out since, and not a different person who later took the
+      // same username (2026-11-29 audit).
+      const grantedAt = consumed.grantedAt ? new Date(consumed.grantedAt).getTime() : 0;
+      if (
+        user.active === false ||
+        (user.tokensValidAfter && grantedAt < new Date(user.tokensValidAfter).getTime()) ||
+        (user.createdAt && grantedAt < new Date(user.createdAt).getTime())
+      ) {
+        return res.status(400).json({ error: "invalid_grant" });
+      }
 
-      const { token: access_token, expiresIn } = await mintAccessToken({ user, clientDomain });
+      const { token: access_token, expiresIn } = await mintAccessToken({
+        user: { id: user.id, username: user.username, profile: user.profile },
+        clientDomain,
+      });
       const refresh_token = await issueRefreshToken({ userId: user.id, clientDomain });
 
       return res.json({ access_token, refresh_token, token_type: "Bearer", expires_in: expiresIn });

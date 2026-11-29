@@ -10,6 +10,7 @@ import express from "express";
 import route from "../utils/route.js";
 import { User } from "#schema";
 import generateToken from "#methods/generate/token.js";
+import { revokeAllGrants } from "#methods/oauth/tokens.js";
 
 const handler = route(
   async ({ user, set, setStatus }) => {
@@ -22,6 +23,7 @@ const handler = route(
     // not fall before the cut-off (same as change-password.js).
     const cutoff = new Date(Math.floor(Date.now() / 1000) * 1000);
     const r = await User.updateOne({ id: user.id, active: true }, { $set: { tokensValidAfter: cutoff } });
+    await revokeAllGrants(user.id);
     if (!r.matchedCount) {
       setStatus(404);
       set("error", "User not found");

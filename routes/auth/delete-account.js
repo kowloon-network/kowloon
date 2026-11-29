@@ -52,7 +52,21 @@ const handler = route(
     // purgeContent: a person deleting their own account gets the same real
     // removal a ban does -- the text of what they wrote goes, not just a
     // Tombstone flag over it. The app stores promise deleted data is deleted.
-    const result = await deleteAccountCascade(user.id, { purgeContent: true });
+    let result;
+    try {
+      result = await deleteAccountCascade(user.id, { purgeContent: true });
+    } catch (err) {
+      // Every cascade step is safe to re-run, so a mid-way failure (storage
+      // blip etc.) unlocks the account and asks for a retry instead of
+      // leaving it locked and half-deleted with no way to finish.
+      await User.updateOne(
+        { id: user.id },
+        { $set: { active: true }, $unset: { deletedAt: "", deletedBy: "" } }
+      );
+      setStatus(500);
+      set("error", "Deleting your account didn't finish. Please try again.");
+      return;
+    }
     if (!result.ok) {
       // Cascade refused (e.g. sole admin owning a Group) -- undo the lock so
       // the account isn't left stranded over a blocked deletion.

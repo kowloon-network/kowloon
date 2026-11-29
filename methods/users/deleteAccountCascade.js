@@ -37,6 +37,7 @@ import {
 import { deleteExportsFor } from "#methods/export/jobs.js";
 import { syncTargetReactState } from "#ActivityParser/handlers/React/index.js";
 import { getStorageAdapter } from "#methods/files/index.js";
+import { revokeAllGrants } from "#methods/oauth/tokens.js";
 
 const TOMBSTONE = (actorId) => ({
   deletedAt: new Date(),
@@ -104,6 +105,28 @@ const CONTENT_FIELDS = {
 };
 
 export default async function deleteAccountCascade(actorId, opts = {}) {
+  // Never leave the server with no admin (2026-11-29 audit): removing the
+  // last admin -- by self-deletion or otherwise -- strands /admin for good,
+  // fixable only by editing the database.
+  const adminSetting = await Settings.findOne({ name: "adminCircle" }).lean();
+  const adminIds = adminSetting?.value
+    ? ((await Circle.findOne({ id: adminSetting.value }).select("members").lean())?.members || [])
+        .map((m) => m.id)
+        .filter(Boolean)
+    : [];
+  if (adminIds.includes(actorId)) {
+    const others = await User.countDocuments({
+      id: { $in: adminIds.filter((id) => id !== actorId) },
+      active: { $ne: false },
+    });
+    if (others === 0) {
+      return {
+        ok: false,
+        error: "This is the server's only admin account. Make someone else an admin before deleting it.",
+      };
+    }
+  }
+
   const ownedGroups = await Group.find({ actorId }).select("id circles").lean();
 
   // Sole-admin-with-a-group guard: block rather than invent server-owned-Group
@@ -182,6 +205,7 @@ export default async function deleteAccountCascade(actorId, opts = {}) {
   }
 
   await PushToken.deleteMany({ userId: actorId });
+  await revokeAllGrants(actorId);
 
   // The user's own circles (System + user-created) -- safe to remove
   // entirely now that the owning User is going away.

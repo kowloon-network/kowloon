@@ -5,6 +5,7 @@ import express from "express";
 import route from "../utils/route.js";
 import { User } from "#schema";
 import generateToken from "#methods/generate/token.js";
+import { revokeAllGrants } from "#methods/oauth/tokens.js";
 
 const handler = route(
   async ({ body, set, setStatus }) => {
@@ -43,6 +44,7 @@ const handler = route(
     // returned below (iat has 1s resolution) stays valid.
     user.tokensValidAfter = new Date(Math.floor(Date.now() / 1000) * 1000);
     await user.save();
+    await revokeAllGrants(user.id);
 
     const authToken = await generateToken(user.id);
     set("ok", true);

@@ -63,13 +63,24 @@ function extractToken(req) {
 // (mobile's onUnauthorized) sign the user out on 401, and a Mongo blip must
 // not log everyone out either.
 class AuthUnavailable extends Error {}
+// When tokens started carrying iat (commit 3da899e2, 2026-11-09).
+const IAT_INTRODUCED_SEC = Date.UTC(2026, 10, 9) / 1000;
 async function isAccountUsable(id, iat) {
   try {
     const { User } = await import("#schema");
     const row = await User.findOne({ id })
-      .select("active tokensValidAfter")
+      .select("active tokensValidAfter createdAt")
       .lean();
     if (!row || row.active === false) return false;
+    // A token can't be older than the account it names (2026-11-29 audit):
+    // after an account is deleted, someone new can register the same
+    // username and get the same id -- the old account's tokens must not
+    // work on the new one. Tokens without iat predate 2026-11-09 and can
+    // only belong to accounts created before then.
+    if (row.createdAt) {
+      const createdSec = Math.floor(new Date(row.createdAt).getTime() / 1000);
+      if (typeof iat === "number" ? iat < createdSec : createdSec >= IAT_INTRODUCED_SEC) return false;
+    }
     if (row.tokensValidAfter) {
       const issuedMs = typeof iat === "number" ? iat * 1000 : 0;
       if (issuedMs < new Date(row.tokensValidAfter).getTime()) return false;

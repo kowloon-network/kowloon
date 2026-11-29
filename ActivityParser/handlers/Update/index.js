@@ -490,7 +490,17 @@ export default async function Update(activity) {
       }
 
       const hashed = await bcrypt.hash(pwChange.new, 12);
-      await User.updateOne({ id: current.id }, { $set: { password: hashed } });
+      // Same promise as routes/auth/change-password.js: other sessions and
+      // cross-server grants end, and any outstanding reset link dies.
+      await User.updateOne(
+        { id: current.id },
+        {
+          $set: { password: hashed, tokensValidAfter: new Date(Math.floor(Date.now() / 1000) * 1000) },
+          $unset: { passwordResetToken: "", passwordResetExpires: "" },
+        }
+      );
+      const { revokeAllGrants } = await import("#methods/oauth/tokens.js");
+      await revokeAllGrants(current.id);
     }
 
     // Remove password from the regular $set patch regardless

@@ -113,7 +113,19 @@ export async function consumeRefreshToken({ rawToken, clientDomain }) {
   if (row.expiresAt <= new Date()) return null;
   row.revokedAt = new Date();
   await row.save();
-  return { userId: row.userId, clientDomain: row.clientDomain };
+  return { userId: row.userId, clientDomain: row.clientDomain, grantedAt: row.createdAt };
+}
+
+// Revoke every cross-server grant a user has given (2026-11-29 audit).
+// Called wherever "sign out my other sessions" is promised: password
+// change/reset, sign out everywhere, account deletion. Without it a foreign
+// server's refresh token kept minting fresh access tokens forever.
+export async function revokeAllGrants(userId) {
+  if (!userId) return;
+  await OAuthRefreshToken.updateMany(
+    { userId, revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
 }
 
 // Active (non-revoked, non-expired) grants a user has given out, one row
