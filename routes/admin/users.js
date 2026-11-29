@@ -274,7 +274,7 @@ router.delete(
 router.post(
   "/:id/restore",
   route(
-    async ({ params, set, setStatus }) => {
+    async ({ req, params, set, setStatus }) => {
       const target = await User.findOne({ id: decodeURIComponent(params.id) });
 
       if (!target) {
@@ -283,8 +283,18 @@ router.post(
         return;
       }
 
+      // Same rule as closing: moderators can't act on staff accounts
+      // (2026-11-29 audit -- a moderator could reopen an admin-closed admin).
+      if (req.staffRole === "mod" && (await isStaff(target.id))) {
+        setStatus(403);
+        set("error", "Only an admin can reopen an admin's or moderator's account");
+        return;
+      }
+
       target.deletedAt = null;
       target.active = true;
+      // Sessions from before it was closed stay dead.
+      target.tokensValidAfter = new Date(Math.floor(Date.now() / 1000) * 1000);
       await target.save();
 
       set("ok", true);

@@ -94,7 +94,10 @@ const MOD_ROUTES = [
 
 export function modMayUse(method, path) {
   const m = String(method || "").toUpperCase();
-  const p = String(path || "").split("?")[0];
+  // Lower-cased: Express matches routes case-insensitively, so
+  // /blocklist/blocked/Visibility reached the admin-only visibility route
+  // while slipping past the exclusion below (2026-11-29 audit).
+  const p = String(path || "").split("?")[0].toLowerCase();
   // The blocklist's own sub-paths that look like /:list/:id but aren't.
   if (/^\/blocklist\/(emails|[^/]+\/visibility)(\/|$)/.test(p)) return false;
   return MOD_ROUTES.some(([rm, re]) => rm === m && re.test(p));
