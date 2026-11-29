@@ -58,6 +58,17 @@ async function runGC() {
     }).select("id _id").lean();
 
     for (const doc of expired) {
+      if (Model === User) {
+        // A closed account at the end of its retention: the full deletion
+        // cascade, not just the row. A plain deleteOne left everything they
+        // posted live, and whoever later registered the same username became
+        // its owner (2026-11-29 audit).
+        const { default: deleteAccountCascade } = await import("#methods/users/deleteAccountCascade.js");
+        const r = await deleteAccountCascade(doc.id, { purgeContent: true }).catch((e) => ({ ok: false, error: e.message }));
+        if (r?.ok) totalHardDeleted++;
+        else console.warn(`[gc] Kept closed account ${doc.id}: ${r?.error}`);
+        continue;
+      }
       await purgeFilesForObject(doc.id);
       await FeedFanOut.deleteMany({ feedItemId: doc.id });
       await Model.deleteOne({ _id: doc._id });
