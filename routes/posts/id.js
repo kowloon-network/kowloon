@@ -77,6 +77,10 @@ export default route(async ({ req, params, set, setStatus }) => {
       response.title = rawPost.title ?? null;
       response.href = rawPost.href ?? null;
       response.to = rawPost.to ?? null;
+      // The stored reply/react audiences, for edit forms. canReply/canReact
+      // above are this viewer's capabilities (booleans), not the setting.
+      response.canReplyTo = rawPost.canReply ?? null;
+      response.canReactTo = rawPost.canReact ?? null;
       response.tags = rawPost.tags ?? [];
       response.location = rawPost.location ?? null;
       response.startTime = rawPost.event?.startDate ?? null;

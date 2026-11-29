@@ -1,6 +1,7 @@
 // /ActivityParser/handlers/Update/index.js
 
 import { isEmailBanned } from "#methods/moderation/blocklist.js";
+import normalizeLocation from "#methods/parse/normalizeLocation.js";
 import { applyContentWarningFields, CW_CATEGORY_KEYS } from "#methods/contentWarnings.js";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
@@ -268,17 +269,26 @@ export default async function Update(activity) {
             .filter(Boolean);
         }
       }
-      // Location → GeoPoint, mirroring Create. Mobile sends bare { name, lat, lon }
-      // (no type:"Place"); without this it fails GeoPoint validation on edit (#55).
-      const loc = activity.object.location;
-      if (typeof loc === "string") {
-        activity.object.location = { name: loc, type: "Point", coordinates: [0, 0] };
-      } else if (loc && typeof loc.lat === "number" && typeof loc.lon === "number") {
-        activity.object.location = {
-          name: loc.name || "",
-          type: "Point",
-          coordinates: [loc.lon, loc.lat],
-        };
+      // Event times: clients send startTime/endTime (as on create); the
+      // schema keeps them in event.startDate/endDate. Without this mapping
+      // filterPatch dropped them and rescheduling never saved (2026-11-29).
+      if (parsed.type === "Post" && (activity.object.startTime !== undefined || activity.object.endTime !== undefined)) {
+        const event = { ...(current.event || {}), ...(activity.object.event || {}) };
+        if (activity.object.startTime !== undefined) event.startDate = activity.object.startTime || null;
+        if (activity.object.endTime !== undefined) event.endDate = activity.object.endTime || null;
+        activity.object.event = event;
+      }
+      delete activity.object.startTime;
+      delete activity.object.endTime;
+
+      // Location -> GeoPoint, the same helper Create uses. An explicit
+      // null/"" clears it; anything unusable is dropped from the patch.
+      if (activity.object.location !== undefined) {
+        const raw = activity.object.location;
+        const loc = normalizeLocation(raw);
+        if (loc) activity.object.location = loc;
+        else if (raw === null || raw === "") activity.object.location = null;
+        else delete activity.object.location;
       }
 
       // Normalize addressing in the patch to the canonical scheme (only fields
@@ -287,6 +297,13 @@ export default async function Update(activity) {
       // we only touch what's provided, so pass each through canonicalTo directly.
       if (activity.object.to !== undefined) {
         activity.object.to = canonicalTo(activity.object.to);
+      }
+      // true/false here is the VIEWER'S capability from GET /posts/:id, echoed
+      // back by an edit form -- never an addressing choice. canonicalTo would
+      // turn it into the post's audience, silently widening who can reply or
+      // react on every edit (2026-11-29 audit). Treat it as "unchanged".
+      for (const k of ["canReply", "canReact"]) {
+        if (typeof activity.object[k] === "boolean") delete activity.object[k];
       }
       if (activity.object.canReply !== undefined) {
         activity.object.canReply = canonicalTo(activity.object.canReply, {

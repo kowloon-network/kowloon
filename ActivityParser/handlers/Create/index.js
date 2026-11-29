@@ -1,6 +1,7 @@
 // /ActivityParser/handlers/Create/index.js
 
 import { applyContentWarningFields } from "#methods/contentWarnings.js";
+import normalizeLocation from "#methods/parse/normalizeLocation.js";
 import {
   Bookmark,
   Circle,
@@ -473,24 +474,11 @@ export default async function Create(activity) {
       delete activity.object.sensitive;
     }
 
-    // Normalize location to GeoPoint format
-    if (activity.object.location) {
-      const loc = activity.object.location;
-      if (typeof loc === "string") {
-        // Plain string — name only, no coordinates
-        activity.object.location = { name: loc, type: "Point", coordinates: [0, 0] };
-      } else if (typeof loc.lat === "number" && typeof loc.lon === "number") {
-        // { lat, lon } (+ optional name) — the web composer tags it type:"Place",
-        // mobile sends it bare. Either way, convert to GeoJSON. Requiring
-        // type==="Place" left mobile's { name, lat, lon } unnormalized, so it
-        // failed GeoPoint validation with "invalid coordinates" (#55, #53).
-        activity.object.location = {
-          name: loc.name || "",
-          type: "Point",
-          coordinates: [loc.lon, loc.lat], // GeoJSON: [longitude, latitude]
-        };
-      }
-      // Already-valid GeoPoint objects (type:"Point", coordinates:[lng,lat]) pass through unchanged
+    // Normalize location to GeoPoint format (methods/parse/normalizeLocation.js)
+    if (activity.object.location !== undefined) {
+      const loc = normalizeLocation(activity.object.location);
+      if (loc) activity.object.location = loc;
+      else delete activity.object.location;
     }
 
     // Map featuredImage → image for Post/Reply/Page schemas (schema field is 'image')
