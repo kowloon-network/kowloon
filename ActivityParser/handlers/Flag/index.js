@@ -54,7 +54,15 @@ export default async function FlagHandler(activity) {
       (parsedTarget?.type && capitalize(parsedTarget.type)) ||
       undefined;
 
-    const targetActorId = targetObject?.actorId || undefined;
+    // Who the report is about, as a Kowloon id (@name@domain). For a User
+    // target that's the user's own id: a User's `actorId` field is its actor
+    // URL, which moderation tools read as a server name -- so "Block" on a
+    // reported person blocked their whole server, and the moderator staff
+    // checks never matched (2026-11-29 audit).
+    const targetActorId =
+      targetType === "User"
+        ? targetObject?.id || (parsedTarget?.type === "User" ? activity.target : undefined)
+        : targetObject?.actorId || undefined;
 
     const isTargetRemote =
       !targetDoc ||
