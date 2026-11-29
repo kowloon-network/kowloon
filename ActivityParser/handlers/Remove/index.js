@@ -1,5 +1,5 @@
 // /ActivityParser/handlers/Remove/index.js
-import { Group, Circle } from "#schema";
+import { User, Group, Circle } from "#schema";
 import getSettings from "#methods/settings/get.js";
 import isServerAdmin from "#methods/auth/isServerAdmin.js";
 import { isServerModerator } from "#methods/auth/staffPolicy.js";
@@ -151,6 +151,16 @@ export default async function Remove(activity) {
           { id: ownerId, memberCount: { $gt: 0 } },
           { $inc: { memberCount: -1 } }
         );
+        // And take the group out of the kicked person's own Groups circle,
+        // as Leave does -- otherwise "My Groups" still lists it and their
+        // timeline keeps pulling its posts (2026-11-29 audit).
+        const kicked = await User.findOne({ id: activity.object.id }).select("circles.groups").lean();
+        if (kicked?.circles?.groups) {
+          await Circle.updateOne(
+            { id: kicked.circles.groups, "members.id": ownerId },
+            { $pull: { members: { id: ownerId } }, $inc: { memberCount: -1 } }
+          );
+        }
       }
     }
 
