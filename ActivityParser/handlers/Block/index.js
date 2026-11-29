@@ -32,7 +32,10 @@ export default async function Block(activity) {
         if (isActorId(s)) {
           const u = await User.findOne({ id: s }).lean();
           // if the user isn't local, still build a minimal member from actorId
-          return toMember(u || { actorId: s });
+          // Someone we've never fetched: a minimal member keyed by their id.
+          // ({ actorId } produced an empty id, so blocking/muting anyone not
+          // already cached here always failed -- 2026-11-29 audit.)
+          return toMember(u || { id: s });
         }
         // not an actorId → try DB id lookup
         const obj = await getObjectById(s);
