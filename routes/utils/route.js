@@ -329,3 +329,8 @@ export default function route(handler, options = {}) {
     }
   };
 }
+
+// Shared with file serving (methods/files/authorizeFileAccess.js), so a
+// signed-out, closed or recycled account can't read restricted media
+// with an old token (2026-11-29 audit).
+export { isAccountUsable };

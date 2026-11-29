@@ -97,7 +97,15 @@ async function resolveViewer(token) {
     const issuer = domain ? `https://${domain}` : undefined;
     const key = await getVerifyKey(pub);
     const { payload } = await jwtVerify(token, key, issuer ? { issuer } : {});
-    return payload?.user?.id || null;
+    const id = payload?.user?.id || null;
+    if (!id) return null;
+    // Same rules as every other request (routes/utils/route.js): no
+    // cross-server visiting tokens, and the account must still be usable --
+    // not closed, not signed out since, not someone new with the same name.
+    if (payload?.user?.visiting || payload?.user?.scope === 'visiting' || payload?.scope === 'visiting') return null;
+    const { isAccountUsable } = await import('#routes/utils/route.js');
+    if (!(await isAccountUsable(id, payload.iat))) return null;
+    return id;
   } catch {
     return null;
   }
