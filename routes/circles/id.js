@@ -8,7 +8,7 @@
 //   - private / empty: owner only
 
 import route from "../utils/route.js";
-import { Circle } from "#schema";
+import { Circle, React as ReactModel } from "#schema";
 import { getServerSettings } from "#methods/settings/schemaHelpers.js";
 import { getSetting } from "#methods/settings/cache.js";
 import isServerAdmin from "#methods/auth/isServerAdmin.js";
@@ -79,6 +79,11 @@ export default route(async ({ req, params, user, set, setStatus }) => {
 
   // Expose isOwner and isMember to the client so the UI can gate actions
   const result = { ...circle, isOwner: !!isOwner, isMember: !!isMember };
+  // Whether this viewer has hearted the circle -- the list route said so but
+  // this one didn't, so the heart always started unfilled (2026-11-29 audit).
+  result.userReacted = user?.id
+    ? Boolean(await ReactModel.exists({ actorId: user.id, target: circle.id }))
+    : false;
   // SECURITY: being a member of a private circle lets you see the circle,
   // not who else is in it. The member list is only exposed to the owner /
   // server admin, or when the circle itself is @public or addressed to this
