@@ -72,6 +72,15 @@ const notificationSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    // The same message as a phrasebook key + variables, so apps can show it
+    // in the reader's language (@kowloon/client locales, notif.text.*).
+    // `summary` stays as the English fallback (older apps, push text).
+    key: {
+      type: String,
+    },
+    vars: {
+      type: mongoose.Schema.Types.Mixed,
+    },
     href: {
       type: String,
       required: true,

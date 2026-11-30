@@ -263,6 +263,7 @@ router.post(
         actorId: adminUser.id,
         ...notifyObjectFields(flag),
         summary: "Thanks for the report — after review, no action was taken.",
+        key: "notif.text.reportNoAction",
         href: hrefForTarget(flag.targetType, flag.target),
       });
 
@@ -322,6 +323,7 @@ router.post(
         actorId: adminUser.id,
         ...notifyObjectFields(flag),
         summary: "Thanks for the report — the item you flagged was removed.",
+        key: "notif.text.reportRemoved",
         href: hrefForTarget(flag.targetType, flag.target),
       });
 
@@ -332,6 +334,8 @@ router.post(
           actorId: adminUser.id,
           ...notifyObjectFields(flag),
           summary: `Your ${(flag.targetType || "item").toLowerCase()} was removed by a moderator${reasonSuffix}.`,
+          key: flag.reason?.label ? "notif.text.contentRemovedReason" : "notif.text.contentRemoved",
+          vars: { what: (flag.targetType || "item").toLowerCase(), reason: flag.reason?.label || "" },
           href: hrefForTarget(flag.targetType, flag.target),
         });
       }
@@ -394,6 +398,7 @@ router.post(
         actorId: adminUser.id,
         ...notifyObjectFields(flag),
         summary: "Thanks for the report — the item you flagged was removed.",
+        key: "notif.text.reportRemoved",
         href: hrefForTarget(flag.targetType, flag.target),
       });
 
@@ -404,6 +409,8 @@ router.post(
           actorId: adminUser.id,
           ...notifyObjectFields(flag),
           summary: `Your ${(flag.targetType || "item").toLowerCase()} was removed by a moderator${reasonSuffix}.`,
+          key: flag.reason?.label ? "notif.text.contentRemovedReason" : "notif.text.contentRemoved",
+          vars: { what: (flag.targetType || "item").toLowerCase(), reason: flag.reason?.label || "" },
           href: hrefForTarget(flag.targetType, flag.target),
         });
       }
@@ -480,6 +487,7 @@ router.post(
         actorId: adminUser.id,
         ...notifyObjectFields(flag),
         summary: "Thanks for the report — the user was blocked.",
+        key: "notif.text.reportBlocked",
         href: hrefForTarget(flag.targetType, flag.target),
       });
 
@@ -540,6 +548,7 @@ router.post(
         actorId: adminUser.id,
         ...notifyObjectFields(flag),
         summary: "Thanks for the report -- a moderator added a content warning to it.",
+        key: "notif.text.reportWarned",
         href,
       });
       await notifyAuthorOfWarning({ result, staffId: adminUser.id, targetId: flag.target, href });

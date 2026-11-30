@@ -17,6 +17,9 @@ import sendPush from "#methods/push/send.js";
  * @param {string} [params.activityId] - ID of the triggering activity
  * @param {string} [params.activityType] - Type of the triggering activity
  * @param {string} [params.summary] - Custom summary text (auto-generated if not provided)
+ * @param {string} [params.key] - Phrasebook key for a custom summary (notif.text.*)
+ * @param {Object} [params.vars] - Variables for `key`. `name` (the actor's
+ *   name) is always filled in.
  * @param {string} [params.href] - Custom href (auto-generated if not provided)
  * @param {string} [params.groupKey] - Key for aggregating notifications
  * @param {Object|null} [params.actor] - Pre-fetched actor ({ id, profile }); skips the lookup
@@ -38,6 +41,8 @@ export default async function createNotification(params) {
       activityId,
       activityType,
       summary: customSummary,
+      key: customKey,
+      vars: customVars,
       href: customHref,
       groupKey,
       cooldownMs,
@@ -73,7 +78,12 @@ export default async function createNotification(params) {
     const actorIcon = actor?.profile?.icon;
 
     // Generate summary if not provided
-    const summary = customSummary || generateSummary(type, actorName, objectType);
+    const generated = customSummary ? null : generateSummary(type, actorName, objectType);
+    const summary = customSummary || generated.summary;
+    // A custom summary without a key has no translation: leave key unset so
+    // apps show the English summary as-is.
+    const key = customSummary ? customKey : generated.key;
+    const vars = key ? { ...(customVars || {}), name: actorName } : undefined;
 
     // The app opens notifications at /post/:id, but replies have no standalone
     // page — reacting to / replying to a reply produced a notification pointing
@@ -137,6 +147,8 @@ export default async function createNotification(params) {
       activityId,
       activityType,
       summary,
+      key,
+      vars,
       href,
       groupKey,
       read: false,
@@ -181,23 +193,19 @@ export default async function createNotification(params) {
 /**
  * Generate summary text for notification
  */
+// English summary + its phrasebook key (notif.text.<key>). Keep the English
+// here and in client/src/locales/en/notif.json in step.
 function generateSummary(type, actorName, objectType) {
-  switch (type) {
-    case "reply":
-      return `${actorName} replied to your post`;
-    case "react":
-      return `${actorName} reacted to your post`;
-    case "follow":
-      return `${actorName} followed you`;
-    case "new_post":
-      return `${actorName} posted`;
-    case "join_request":
-      return `${actorName} requested to join your group`;
-    case "join_approved":
-      return `Your request to join the group was approved`;
-    default:
-      return `${actorName} performed an action`;
-  }
+  const english = {
+    reply: `${actorName} replied to your post`,
+    react: `${actorName} reacted to your post`,
+    follow: `${actorName} followed you`,
+    new_post: `${actorName} posted`,
+    join_request: `${actorName} requested to join your group`,
+    join_approved: `Your request to join the group was approved`,
+  };
+  if (english[type]) return { summary: english[type], key: `notif.text.${type}` };
+  return { summary: `${actorName} performed an action`, key: "notif.text.other" };
 }
 
 /**

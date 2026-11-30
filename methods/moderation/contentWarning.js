@@ -73,6 +73,14 @@ export async function notifyAuthorOfWarning({ result, staffId, targetId, href })
     : result.sensitive
       ? `A moderator marked the photos in your ${what} as sensitive.`
       : `A moderator removed the content warning from your ${what}.`;
+  const cwText = result.contentWarning
+    ? contentWarningText({ contentWarning: result.contentWarning }).replace(/^Content warning: /, "")
+    : "";
+  const key = result.contentWarning
+    ? "notif.text.cwAdded"
+    : result.sensitive
+      ? "notif.text.cwSensitive"
+      : "notif.text.cwRemoved";
   await createNotification({
     type: "moderation",
     recipientId: result.actorId,
@@ -80,6 +88,10 @@ export async function notifyAuthorOfWarning({ result, staffId, targetId, href })
     objectId: targetId,
     objectType: result.objectType,
     summary,
+    key,
+    // categories: the warning's category keys, so the app can name them in
+    // the reader's language; warning: the English text as a fallback.
+    vars: { what, warning: cwText, categories: result.contentWarning?.categories || [], note: result.contentWarning?.note || "" },
     href,
   });
 }

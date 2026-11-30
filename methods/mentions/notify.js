@@ -32,6 +32,7 @@ export default async function notifyMentions({
         objectId,
         objectType,
         summary: `${actorName || actorId} mentioned you`,
+        key: "notif.text.mention",
         // One notification per (object, recipient) so editing/re-saving the
         // post never piles up duplicates.
         groupKey: `mention:${objectId}:${user.id}`,

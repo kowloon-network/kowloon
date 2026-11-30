@@ -107,6 +107,8 @@ export default async function FlagHandler(activity) {
     notifyStaff({
       actorId: activity.actorId,
       summary: `New report: ${reason.label || reason.code} -- ${(targetType || "item").toLowerCase()}`,
+      key: "notif.text.newReport",
+      vars: { reason: reason.label || reason.code, what: (targetType || "item").toLowerCase() },
       href: `https://${ourDomain}/admin/moderation/${encodeURIComponent(flag.id)}`,
     }).catch(() => {});
 

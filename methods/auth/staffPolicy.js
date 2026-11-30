@@ -115,12 +115,12 @@ export async function staffIds({ adminsOnly = false } = {}) {
 
 // Notify admins (and moderators, unless adminsOnly). Skips `except` (usually
 // the person who caused it).
-export async function notifyStaff({ actorId, summary, href, adminsOnly = false, except = [] }) {
+export async function notifyStaff({ actorId, summary, key, vars, href, adminsOnly = false, except = [] }) {
   const skip = new Set([actorId, ...except].filter(Boolean));
   const ids = (await staffIds({ adminsOnly })).filter((id) => !skip.has(id));
   await Promise.all(
     ids.map((recipientId) =>
-      createNotification({ type: "moderation", recipientId, actorId, summary, href }).catch(() => null)
+      createNotification({ type: "moderation", recipientId, actorId, summary, key, vars, href }).catch(() => null)
     )
   );
   return ids.length;
