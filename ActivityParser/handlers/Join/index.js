@@ -69,7 +69,8 @@ export default async function Join(activity, ctx = {}) {
     }
 
     // Resolve target: Group only (Events are now Posts)
-    const target = await Group.findOne({ id: targetId }).lean();
+    // Deleted groups can't be joined (2026-11-29 audit).
+    const target = await Group.findOne({ id: targetId, deletedAt: null }).lean();
     if (!target) return { activity, error: "Join: Group not found" };
 
     // Blocked check
