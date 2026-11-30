@@ -65,14 +65,17 @@ export default route(async ({ req, params, query, user, set, setStatus }) => {
   const isServerVisible =
     to === `@${domain}` || to === "@server" || to === "server";
   const isOwner = !!user?.id && circle.actorId === user.id;
-  const isMember = !!user?.id && circle.members?.some((m) => m.id === user.id);
 
   if (!user?.id) {
     setStatus(401);
     set("error", "Authentication required");
     return;
   }
-  if (!isPublic && !isServerVisible && !isOwner && !isMember) {
+  // A private circle's feed is its OWNER's view. Members used to be let in,
+  // and the authors in the feed revealed who else was in the circle -- the
+  // member list the circle page deliberately hides from them (e.g. who you
+  // follow, or who you've blocked) (2026-11-29 audit).
+  if (!isPublic && !isServerVisible && !isOwner) {
     setStatus(403);
     set("error", "Access denied");
     return;
