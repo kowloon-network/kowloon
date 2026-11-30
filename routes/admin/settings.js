@@ -10,16 +10,43 @@ const router = express.Router({ mergeParams: true });
 
 // canEdit: "@private" means the server manages this field — no API writes allowed.
 // ui.type === "redacted" also blocks writes (belt and suspenders).
+// Secrets an admin SETS but never reads back. "redacted" also marks
+// read-only system ids, so the media secret was unwritable (2026-11-29
+// audit); it's writable now, but its value is never returned.
+const WRITE_ONLY = new Set(["mediaProcessorSecret"]);
+const REDACTED = "[redacted]";
+
 function isReadonly(doc) {
-  return doc?.canEdit === "@private" || doc?.ui?.type === "redacted";
+  if (doc?.canEdit === "@private") return true;
+  if (WRITE_ONLY.has(doc?.name)) return false;
+  return doc?.ui?.type === "redacted";
 }
 
 function sanitizeSetting(doc) {
   // Never expose @private settings' values
-  if (doc?.to === "@private" || doc?.name === "privateKey") {
-    return { ...doc, value: "[redacted]" };
+  if (doc?.to === "@private" || doc?.name === "privateKey" || WRITE_ONLY.has(doc?.name)) {
+    return { ...doc, value: doc?.value ? REDACTED : "" };
+  }
+  // The email server password was returned in plain text (2026-11-29
+  // audit). Show only whether one is set.
+  if (doc?.name === "emailServer" && doc.value && typeof doc.value === "object") {
+    const { password, ...rest } = doc.value;
+    return { ...doc, value: { ...rest, password: password ? REDACTED : "" } };
   }
   return doc;
+}
+
+// A write that echoes back the redacted placeholder (or leaves a secret
+// blank) keeps the stored secret instead of overwriting it.
+function keepSecrets(name, value, existing) {
+  if (WRITE_ONLY.has(name) && (value === REDACTED || value === undefined)) return existing?.value;
+  if (name === "emailServer" && value && typeof value === "object") {
+    const pw = value.password;
+    if (pw === REDACTED || pw === undefined || pw === "") {
+      return { ...value, password: existing?.value?.password || "" };
+    }
+  }
+  return value;
 }
 
 // Settings whose values include HTML fields rendered by clients.
@@ -94,7 +121,7 @@ router.patch(
 
       const updated = [];
       for (const [name, rawValue] of Object.entries(body)) {
-        const value = sanitizeIncomingValue(name, rawValue);
+        const value = keepSecrets(name, sanitizeIncomingValue(name, rawValue), existingMap[name]);
         await Settings.findOneAndUpdate(
           { name },
           { $set: { name, value } },
@@ -131,7 +158,7 @@ router.patch(
         return;
       }
 
-      const value = sanitizeIncomingValue(name, body.value);
+      const value = keepSecrets(name, sanitizeIncomingValue(name, body.value), existing);
       const doc = await Settings.findOneAndUpdate(
         { name },
         { $set: { name, value } },
