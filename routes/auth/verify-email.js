@@ -3,7 +3,6 @@
 
 import express from "express";
 import route from "#routes/utils/route.js";
-import generateToken from "#methods/generate/token.js";
 import { User } from "#schema";
 
 const verifyEmailHandler = route(
@@ -31,30 +30,12 @@ const verifyEmailHandler = route(
     userDoc.emailVerificationExpires = undefined;
     await userDoc.save();
 
-    let jwtToken;
-    try {
-      jwtToken = await generateToken(userDoc.id);
-    } catch (err) {
-      setStatus(500);
-      set("error", `Token generation failed: ${err.message}`);
-      return;
-    }
-
-    const uo = userDoc.toObject({ depopulate: true });
-    set("user", {
-      id: uo.id,
-      username: uo.username,
-      type: uo.type,
-      profile: uo.profile,
-      prefs: uo.prefs,
-      publicKey: uo.publicKey,
-      following: uo.circles?.following,
-      allFollowing: uo.circles?.allFollowing,
-      blocked: uo.circles?.blocked,
-      muted: uo.circles?.muted,
-      groups: uo.circles?.groups,
-    });
-    set("token", jwtToken);
+    // Verifying an address doesn't sign anyone in. It used to return a full
+    // login token, so if someone changed their email to a typo, whoever owned
+    // that address could click the link and get into the account
+    // (2026-11-29 audit). Clients send people to the sign-in page afterwards.
+    set("ok", true);
+    set("verified", true);
   },
   { allowUnauth: true, label: "VERIFY_EMAIL" }
 );
