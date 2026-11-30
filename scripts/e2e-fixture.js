@@ -63,6 +63,46 @@ await Circle.updateOne(
   { $push: { members: { id: admin.id, name: "E2E Admin" } }, $inc: { memberCount: 1 } }
 );
 
+// Something for the Discover feed to show on a fresh database: public posts
+// by two people, an open public group and a public circle with members.
+// Created once (looked up by name/marker), through the normal activity
+// pipeline so feeds and counts are real.
+{
+  const { default: createActivity } = await import("#methods/activities/create.js");
+  const { Group, Post } = await import("#schema");
+  const act = async (a) => {
+    const r = await createActivity(a);
+    if (r?.error) throw new Error(`e2e fixture: ${a.type} ${a.objectType}: ${r.error}`);
+    return r;
+  };
+  const MARK = "e2e discover seed";
+  const have = await Post.countDocuments({ "source.content": { $regex: MARK }, deletedAt: null });
+  if (have < 6) {
+    for (const [who, n] of [[user.id, 3], [admin.id, 3]]) {
+      for (let i = 1; i <= n; i++) {
+        await act({
+          type: "Create", objectType: "Post", actorId: who, to: "@public", canReply: "@public", canReact: "@public",
+          object: { type: "Note", source: { content: `${MARK}: note ${i} from ${who}` }, to: "@public" },
+        });
+      }
+    }
+  }
+  if (!(await Group.exists({ name: "E2E Discover Group" }))) {
+    await act({
+      type: "Create", objectType: "Group", actorId: admin.id, to: "@public", canReply: "@public", canReact: "@public",
+      object: { type: "Group", name: "E2E Discover Group", summary: "An open group for the Discover tests.", rsvpPolicy: "open", to: "@public" },
+    });
+  }
+  if (!(await Circle.exists({ name: "E2E Discover Circle", actorId: user.id }))) {
+    await Circle.create({
+      name: "E2E Discover Circle", summary: "A public circle for the Discover tests.", type: "Circle",
+      actorId: user.id, to: "@public", canReply: "@public", canReact: "@public",
+      members: [{ id: other.id, name: "E2E Bob" }, { id: admin.id, name: "E2E Admin" }],
+      memberCount: 2,
+    });
+  }
+}
+
 const invite = await Invite.createOpen(admin.id, {
   maxRedemptions: 20,
   expiresAt: new Date(Date.now() + 864e5),
