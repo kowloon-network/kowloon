@@ -170,6 +170,10 @@ export function sanitizeSvg(buffer) {
     // Strip XML processing instructions and DTD declarations
     allowedIframeHostnames: [],
     textFilter: (text) => text,
+    // SVG is case-sensitive: viewBox, preserveAspectRatio, gradientUnits...
+    // The default HTML parsing lower-cased them, so they missed the
+    // allowlist and uploaded SVGs lost their scaling (2026-11-29 audit).
+    parser: { lowerCaseTags: false, lowerCaseAttributeNames: false },
   });
   return Buffer.from(sanitized, 'utf8');
 }
@@ -185,7 +189,11 @@ const SHARP_SUPPORTED = new Set([
 export async function reencodeImage(buffer, mimeType) {
   if (!SHARP_SUPPORTED.has(mimeType)) return buffer;
   try {
-    const img = sharp(buffer);
+    // .rotate() with no angle applies the EXIF orientation to the pixels
+    // before the tag is dropped. Re-encoding without it stripped the tag but
+    // left the pixels sideways, so the later orientation fix in
+    // routes/files/upload.js never saw a tag to act on (2026-11-29 audit).
+    const img = sharp(buffer).rotate();
     switch (mimeType) {
       case 'image/jpeg': return await img.jpeg({ quality: 92 }).toBuffer();
       case 'image/png':  return await img.png().toBuffer();
