@@ -19,8 +19,8 @@ function extractDomain(str) {
   }
 }
 
-async function getUserGroups(viewerId) {
-  const user = await User.findOne({ id: viewerId }).select("circles").lean();
+async function getUserGroups(viewerId, user) {
+  if (!user) user = await User.findOne({ id: viewerId }).select("circles").lean();
   if (!user) return [];
 
   const groups = [];
@@ -204,8 +204,16 @@ export default async function getTimeline({
     }
   }
 
-  // 3. Get viewer's groups
-  const groups = await getUserGroups(viewerId);
+  // 3. Get viewer's groups. Posts from the viewer's groups appear only in
+  //    their Following (home) feed -- and in each group's own feed, which is a
+  //    separate route. Any other circle ("Family", "Work") shows just its
+  //    members' own posts, never group posts (owner decision 2026-11-30).
+  const viewerDoc = await User.findOne({ id: viewerId }).select("circles").lean();
+  const homeCircleIds = new Set(
+    [viewerDoc?.circles?.following, viewerDoc?.circles?.allFollowing].filter(Boolean)
+  );
+  const includeGroupPosts = homeCircleIds.has(circleId);
+  const groups = includeGroupPosts ? await getUserGroups(viewerId, viewerDoc) : [];
   const joinedGroupIds = new Set(groups);
   const localGroups = groups.filter((g) => extractDomain(g) === ourDomain);
   const remoteGroupsByDomain = new Map();
@@ -349,6 +357,7 @@ export default async function getTimeline({
         // and a followed author's public-group post would otherwise show up in
         // every circle feed that author is in. The author always sees their own.
         const postGroup = doc.group || row.groupId;
+        if (postGroup && !includeGroupPosts) continue;
         if (
           postGroup &&
           doc.actorId !== viewerId &&

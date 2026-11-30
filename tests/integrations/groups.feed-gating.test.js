@@ -194,3 +194,21 @@ test("group page rules unchanged: a public group's post is still readable by id 
   expect(list.status).toBe(200);
   expect(ids(list)).toContain(pid);
 });
+
+// Owner decision 2026-11-30: posts from your groups show in your Following
+// (home) feed only. Any other circle ("Family") shows just its members' own
+// posts, even when you and the author are both in the group.
+test("a member's other circles don't show group posts; Following does", async () => {
+  const gid = await mkGroup("@public");
+  await join(member, gid);
+  const pid = await mkPost(gid, "group post, other circle check");
+  const plain = await mkPost("@public", "plain post, other circle check");
+  const fam = await Circle.create({
+    name: "Family", actorId: member, to: member, type: "Circle",
+    members: [{ id: author, name: author }],
+  });
+  const famFeed = await circleFeed(memberC, fam.id);
+  expect(famFeed).toContain(plain);
+  expect(famFeed).not.toContain(pid);
+  expect(await circleFeed(memberC, memberFollowing)).toContain(pid);
+});
