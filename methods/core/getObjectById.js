@@ -209,9 +209,13 @@ export default async function getObjectById(
         (await Models.User.findOne({ id: actorUrl2 }).lean());
 
       if (doc) {
+        // Deactivated accounts are shown only to their owner, and the
+        // visibility check applies to signed-out viewers too (2026-11-29).
+        if (enforceLocalVisibility && doc.active === false && doc.id !== viewerId) {
+          throw new NotFound(`User not found: ${idStr}`);
+        }
         if (
           enforceLocalVisibility &&
-          viewerId &&
           !(await canView(viewerId, doc))
         ) {
           throw new NotAuthorized("Not visible");
@@ -372,7 +376,12 @@ export default async function getObjectById(
       baseFilter = { ...baseFilter, ...buildAnonymousFilter(entry.model) };
     }
     const doc = await entry.model.findOne(baseFilter).lean();
-    if (doc && viewerId && enforceLocalVisibility) {
+    // The custom check runs for signed-out viewers too (2026-11-29 audit:
+    // it was skipped without a viewer, so anyone signed out saw a public
+    // bookmark inside a private folder). Checks get viewerId null.
+    if (doc && enforceLocalVisibility) {
+      // A deactivated account isn't shown to anyone but its owner.
+      if (doc.active === false && entry.model?.modelName === "User" && doc.id !== viewerId) return null;
       const ok = await canView(viewerId, doc);
       if (!ok) return null;
     }
