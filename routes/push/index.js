@@ -38,12 +38,13 @@ router.post(
       return set("error", "token is required");
     }
 
-    // Upsert by token: one row per device, always owned by the current user
-    // (handles account switching on the same device).
+    // One row per (device, account), so every account signed in on this
+    // phone keeps getting its notifications. Signing an account out
+    // removes only its row (/push/unregister).
     await PushToken.findOneAndUpdate(
-      { token },
+      { token, userId: user.id },
       {
-        $set: { userId: user.id, provider, platform, lastSeenAt: new Date() },
+        $set: { provider, platform, lastSeenAt: new Date() },
         $setOnInsert: { createdAt: new Date() },
       },
       { upsert: true }

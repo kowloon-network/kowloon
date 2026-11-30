@@ -12,12 +12,18 @@ const { Schema } = mongoose;
 
 const PushTokenSchema = new Schema({
   userId: { type: String, required: true, index: true },
-  token: { type: String, required: true, unique: true },
+  // One row per (device, account): a phone signed into two accounts on the
+  // same server gets both accounts' notifications. `token` alone used to be
+  // unique, so switching accounts moved every push to the newer one
+  // (2026-11-29 audit). Compound unique index below.
+  token: { type: String, required: true, index: true },
   provider: { type: String, enum: ["expo", "native"], default: "expo" },
   platform: { type: String, enum: ["ios", "android", "web"], default: "android" },
   createdAt: { type: Date, default: Date.now },
   lastSeenAt: { type: Date, default: Date.now },
 });
+
+PushTokenSchema.index({ token: 1, userId: 1 }, { unique: true });
 
 export default mongoose.models.PushToken ||
   mongoose.model("PushToken", PushTokenSchema);
