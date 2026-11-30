@@ -6,6 +6,13 @@
 // canonical aggregate (every reply federates to it). Third-party servers do
 // not keep per-server reply state — the parent host is the single source of
 // truth, so deletes/edits never need to fan out beyond it.
+//
+// Non-public remote posts (circle-only etc.): the viewer never asks the
+// origin directly. Their own server signs the proxied GET and names them
+// (?viewer=, see methods/federation/signedViewer.js); the origin verifies
+// the signature, checks the viewer belongs to the signing server, and applies
+// its normal live visibility rules for that viewer. Nothing is cached here,
+// so other local users only ever get what the origin grants THEM.
 
 import { sanitizeRemoteObject } from "#methods/utils/sanitizeRemote.js";
 import route from "../utils/route.js";
@@ -17,6 +24,7 @@ import { excludeBlockedMuted, getExclusionSets } from "#methods/visibility/conte
 import { enrichAttachments } from "#methods/files/enrichAttachments.js";
 import { authorizeInteraction } from "#methods/feed/visibility.js";
 import { safeFetch } from "#methods/utils/safeUrl.js";
+import { resolveSignedViewer, signedViewerRequest } from "#methods/federation/signedViewer.js";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -25,11 +33,25 @@ async function serveLocal(ctx) {
   const { req, query, user, set, setStatus } = ctx;
   const postId = decodeURIComponent(req.params.id);
 
+  // Who is reading: a local session, or a person on another Kowloon server
+  // named in a signed server-to-server request (their own server asking for
+  // them). A local session wins; anything else is anonymous (public only).
+  let viewerId = user?.id || null;
+  if (!viewerId) {
+    const signed = await resolveSignedViewer(req);
+    if (!signed.ok) {
+      setStatus(signed.status);
+      set("error", signed.error);
+      return;
+    }
+    viewerId = signed.viewerId;
+  }
+
   // #58: this previously served any post's replies to anyone who knew/guessed
   // the id, with zero check against the parent post's own visibility. Same
   // gate Reply creation already uses (ActivityParser/handlers/Reply/index.js)
   // — omit `capability` to only check visibility+block, not canReply.
-  const authz = await authorizeInteraction({ actorId: user?.id || null, targetId: postId });
+  const authz = await authorizeInteraction({ actorId: viewerId, targetId: postId });
   if (!authz.ok) {
     setStatus(authz.status);
     set("error", authz.message);
@@ -44,7 +66,7 @@ async function serveLocal(ctx) {
   const skip = (page - 1) * limit;
 
   const filter = { target: postId, deletedAt: null };
-  await excludeBlockedMuted(filter, user?.id);
+  await excludeBlockedMuted(filter, viewerId);
 
   const [docs, total, parentPost] = await Promise.all([
     Reply.find(filter).sort({ createdAt: 1 }).skip(skip).limit(limit).lean(),
@@ -85,7 +107,7 @@ async function serveLocal(ctx) {
 }
 
 async function proxyToRemote(ctx, remoteDomain, postId) {
-  const { query, set, setStatus } = ctx;
+  const { query, user, set, setStatus } = ctx;
 
   const params = new URLSearchParams();
   if (query.page) params.append("page", String(query.page));
@@ -96,15 +118,19 @@ async function proxyToRemote(ctx, remoteDomain, postId) {
   const localDomain = getSetting("domain") || "unknown";
 
   try {
+    // Signed, naming the local viewer (if signed in), so the origin can
+    // return replies to posts this person may see there but that aren't
+    // public. Anonymous viewers are named as nobody -> public only.
+    const signed = await signedViewerRequest(url, user?.id || null, {
+      Accept: "application/activity+json",
+      "User-Agent": `Kowloon/${localDomain}`,
+    });
     // SECURITY: the domain here is user-supplied (a handle or id), so route the
     // request through the shared SSRF guard (blocks internal hosts, re-checks
     // every redirect hop).
-    const response = await safeFetch(url, {
+    const response = await safeFetch(signed.url, {
       method: "GET",
-      headers: {
-        Accept: "application/activity+json",
-        "User-Agent": `Kowloon/${localDomain}`,
-      },
+      headers: signed.headers,
       timeout: 15000,
     });
 
