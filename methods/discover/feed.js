@@ -56,7 +56,11 @@ import { mulberry32, seededShuffle } from "./random.js";
 // Tunables -- one place, adjust freely.
 // ---------------------------------------------------------------------------
 export const DISCOVER = {
-  WINDOW_DAYS: 30, // posts older than anchor - 30 days are out
+  WINDOW_DAYS: 30, // posts older than anchor - 30 days are out...
+  // ...unless that leaves too few to fill a few pages (a quiet server): then
+  // look further back, one step at a time.
+  WINDOW_FALLBACK_DAYS: [90, 365],
+  MIN_POSTS: 60, // ~3 pages of posts before the window stops widening
   POOL_LOCAL: 300, // newest N of each pool
   POOL_REMOTE: 150,
   POOL_GROUPS: 100,
@@ -255,13 +259,12 @@ function isMediaItem(fi) {
 }
 
 async function loadPools(vs, anchor) {
-  const since = new Date(anchor.getTime() - DISCOVER.WINDOW_DAYS * 86400000);
   const domain = vs.domain;
   const postExclIds = new Set([...vs.hiddenIds, ...vs.followed]);
   if (vs.viewerId) postExclIds.add(vs.viewerId);
   const hiddenDomainRe = domainExclusionRegex(vs.hiddenDomains);
 
-  const basePost = () => ({
+  const basePost = (since) => ({
     objectType: "Post",
     group: null,
     tombstoned: { $ne: true },
@@ -269,9 +272,9 @@ async function loadPools(vs, anchor) {
     publishedAt: { $gte: since, $lte: anchor },
   });
 
-  const localFilter = applyActorExclusion(
+  const localFilter = (since) => applyActorExclusion(
     {
-      ...basePost(),
+      ...basePost(since),
       to: tierFilter(vs, "feed"),
       origin: { $in: ["local", null] },
       originDomain: { $in: [domain, null] },
@@ -280,8 +283,8 @@ async function loadPools(vs, anchor) {
   );
   // Remote: public only -- never another server's server-only posts.
   const remoteSkip = [domain, null, ...vs.hiddenDomains, ...vs.followedDomains];
-  const remoteFilter = applyActorExclusion(
-    { ...basePost(), to: "public", origin: "remote", originDomain: { $nin: remoteSkip } },
+  const remoteFilter = (since) => applyActorExclusion(
+    { ...basePost(since), to: "public", origin: "remote", originDomain: { $nin: remoteSkip } },
     { ids: postExclIds, domainRegex: hiddenDomainRe }
   );
 
@@ -291,17 +294,34 @@ async function loadPools(vs, anchor) {
   const objTo = tierFilter(vs, "object");
   const hiddenOwners = [...vs.hiddenIds, ...(vs.viewerId ? [vs.viewerId] : [])];
 
-  const [local, remote, groups, circles, people, picks] = await Promise.all([
-    FeedItems.find(localFilter)
-      .select(postSelect)
-      .sort({ publishedAt: -1, _id: -1 })
-      .limit(DISCOVER.POOL_LOCAL)
-      .lean(),
-    FeedItems.find(remoteFilter)
-      .select(postSelect)
-      .sort({ publishedAt: -1, _id: -1 })
-      .limit(DISCOVER.POOL_REMOTE)
-      .lean(),
+  // Posts: the recent window first, widening on a quiet server (see
+  // WINDOW_FALLBACK_DAYS). Each step re-runs the same indexed queries.
+  const loadPosts = async (days) => {
+    const since = new Date(anchor.getTime() - days * 86400000);
+    return Promise.all([
+      FeedItems.find(localFilter(since))
+        .select(postSelect)
+        .sort({ publishedAt: -1, _id: -1 })
+        .limit(DISCOVER.POOL_LOCAL)
+        .lean(),
+      FeedItems.find(remoteFilter(since))
+        .select(postSelect)
+        .sort({ publishedAt: -1, _id: -1 })
+        .limit(DISCOVER.POOL_REMOTE)
+        .lean(),
+    ]);
+  };
+  const postsPromise = (async () => {
+    let got = await loadPosts(DISCOVER.WINDOW_DAYS);
+    for (const days of DISCOVER.WINDOW_FALLBACK_DAYS) {
+      if (got[0].length + got[1].length >= DISCOVER.MIN_POSTS) break;
+      got = await loadPosts(days);
+    }
+    return got;
+  })();
+
+  const [[local, remote], groups, circles, people, picks] = await Promise.all([
+    postsPromise,
     Group.find({
       deletedAt: null,
       originDomain: { $in: [domain, null] },
