@@ -338,6 +338,24 @@ export default route(
               : [],
           ]);
           tombstones = [...posts, ...replies, ...pages].map((d) => d.id);
+
+          // Posts NARROWED since the last pull (e.g. public -> a circle, or
+          // -> only me): the puller may hold a public copy, so tell it to drop
+          // that copy -- unless this very pull re-delivers the post to its
+          // users (then the fresh item replaces the copy). Without this a
+          // narrowed post stayed public on every peer (2026-11-29 audit).
+          if (tombOr.length) {
+            const delivered = new Set(items.map((it) => it.id));
+            const narrowed = await Post.find({
+              updatedAt: { $gte: since },
+              deletedAt: null,
+              to: { $ne: "@public" },
+              $or: tombOr,
+            })
+              .select("id")
+              .lean();
+            for (const d of narrowed) if (!delivered.has(d.id)) tombstones.push(d.id);
+          }
         }
       }
 
@@ -425,11 +443,30 @@ export default route(
       filter.type = query.type;
     }
 
-    const docs = await Activity.find(filter)
+    const rawDocs = await Activity.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean();
+
+    // The stored activity embeds the object as it was when posted. Only
+    // serve a Create/Update whose object is STILL public and not deleted
+    // (2026-11-29 audit: deleted and later-narrowed posts stayed readable
+    // here). Deletes and other activity types pass through -- peers need
+    // the tombstones.
+    const contentIds = rawDocs
+      .filter((d) => (d.type === "Create" || d.type === "Update") && d.objectId)
+      .map((d) => d.objectId);
+    const stillPublic = contentIds.length
+      ? new Set(
+          (await FeedItems.find({ id: { $in: contentIds }, to: "public", tombstoned: { $ne: true } })
+            .select("id")
+            .lean()).map((f) => f.id)
+        )
+      : new Set();
+    const docs = rawDocs.filter(
+      (d) => !((d.type === "Create" || d.type === "Update") && d.objectId) || stillPublic.has(d.objectId)
+    );
 
     // totalItems is intentionally omitted (was a full countDocuments on
     // every unauthenticated request).
@@ -438,8 +475,8 @@ export default route(
     set("id", before ? `${base}?before=${encodeURIComponent(before.toISOString())}` : `${base}?page=${page}`);
     set("partOf", base);
     set("orderedItems", docs);
-    if (docs.length === limit) {
-      const cursor = new Date(docs[docs.length - 1].createdAt).toISOString();
+    if (rawDocs.length === limit) {
+      const cursor = new Date(rawDocs[rawDocs.length - 1].createdAt).toISOString();
       set("nextCursor", cursor);
       set("next", `${base}?before=${encodeURIComponent(cursor)}&limit=${limit}`);
     }
