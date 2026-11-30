@@ -8,6 +8,7 @@
 // shapeCard(). Viewer-tier aware; pools cached ~5 min per (type, tier, day).
 
 import { FeedItems, Circle, Group, FederatedServer } from "#schema";
+import { seededShuffle } from "./random.js";
 
 const CACHE = new Map(); // `${contentType}:${isLocal}:${daySeed}` -> { at, pool }
 const TTL_MS = 5 * 60 * 1000;
@@ -26,26 +27,6 @@ const PLACEHOLDER_RE = /\/images\/(circle|group|user)\.svg/i;
 function daySeed() {
   const d = new Date();
   return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
-}
-
-// Mulberry32 — deterministic PRNG for the daily shuffle.
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-function seededShuffle(arr, seed) {
-  const r = rng(seed);
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(r() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
 }
 
 function toFilter(isLocal, localDomain) {

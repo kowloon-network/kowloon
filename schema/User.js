@@ -98,6 +98,10 @@ const UserSchemaDef = {
     },
     // Show photos and video marked sensitive without blurring them.
     showSensitiveMedia: { type: Boolean, default: false },
+    // "Suggest me in Discover": people cards in GET /discover/feed only
+    // include users with this on. Default on; unset (older accounts) counts
+    // as on too -- the Discover query matches { $ne: false }.
+    discoverable: { type: Boolean, default: true },
     notifications: {
       reply: { type: Boolean, default: true },
       react: { type: Boolean, default: true },

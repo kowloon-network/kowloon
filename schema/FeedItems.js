@@ -115,5 +115,8 @@ FeedItemsSchema.index({ originDomain: 1, publishedAt: -1 }); // ops/domain scans
 FeedItemsSchema.index({ objectType: 1, publishedAt: -1 }); // type-filtered
 FeedItemsSchema.index({ to: 1, publishedAt: -1 }); // public/server/audience scans
 FeedItemsSchema.index({ objectType: 1, type: 1, "object.attachments.kind": 1 }); // kind-filtered queries
+// Discover feed pools (methods/discover/feed.js): newest local / remote posts
+// per visibility tier, in a stable (publishedAt, _id) order, read with a limit.
+FeedItemsSchema.index({ objectType: 1, to: 1, origin: 1, publishedAt: -1, _id: -1 });
 
 export default mongoose.model("FeedItems", FeedItemsSchema);

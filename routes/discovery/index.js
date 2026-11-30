@@ -26,7 +26,7 @@ import {
 import { getSetting } from "#methods/settings/cache.js";
 import isLocalDomain from "#methods/parse/isLocalDomain.js";
 import kowloonId from "#methods/parse/kowloonId.js";
-import { buildFileUrl } from "#methods/files/signedUrl.js";
+import resolveImg from "#methods/discover/resolveImg.js";
 import getHeuristicPicks, { fiToPostDoc } from "#methods/discover/heuristic.js";
 
 const router = express.Router({ mergeParams: true });
@@ -42,21 +42,6 @@ function visibleToViewer(tier, isLocal) {
   if (tier === "public") return true;
   if (tier === "server") return !!isLocal;
   return false;
-}
-
-function resolveImg(img, domain, protocol, restricted) {
-  if (!img || typeof img !== "string") return null;
-  if (img.startsWith("file:")) {
-    // A remote file (id domain != local) lives on its origin server — this
-    // server can't serve it, so build the URL against the origin domain
-    // (public, unsigned). Local files stay here (signed if restricted). (#36)
-    const parsed = kowloonId(img);
-    if (parsed?.domain && !isLocalDomain(parsed.domain)) {
-      return buildFileUrl({ fileId: img, domain: parsed.domain, protocol, restricted: false });
-    }
-    return buildFileUrl({ fileId: img, domain, protocol, restricted });
-  }
-  return img; // already an http(s) URL
 }
 
 // Shape a resolved target into a compact card the client can render by refType.

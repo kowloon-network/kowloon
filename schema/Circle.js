@@ -43,6 +43,9 @@ const CircleSchema = new Schema(
 );
 CircleSchema.index({ "members.id": 1 }); // fast "is viewer a member?" checks
 CircleSchema.index({ "members.server": 1 });
+// Discover feed circle pool: user circles by visibility, newest first (most
+// circles are System ones, which this skips without scanning).
+CircleSchema.index({ type: 1, to: 1, createdAt: -1, _id: -1 });
 CircleSchema.pre("save", async function (next) {
   if (this.isNew) {
     const { domain, actorId } = getServerSettings();
