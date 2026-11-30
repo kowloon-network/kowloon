@@ -21,8 +21,15 @@ export default async function getFederationTargets(activity, created) {
   }
 
   if (to?.startsWith("@") && to !== "@public") {
-    // Domain-scoped: only send to that domain
-    const domain = to.slice(1);
+    // "@user@domain" is a single person ("only me"), not a server: nothing
+    // to send. It used to be read as the domain "user@domain" and queued a
+    // delivery of the private post to a bogus address (2026-11-29 audit).
+    if (to.indexOf("@", 1) !== -1) return { shouldFederate: false };
+    // Domain-scoped: only send to that domain -- a real host name, never an
+    // IP address or localhost (a post addressed to "@10.0.0.5" made the
+    // server POST to an internal address).
+    const domain = to.slice(1).toLowerCase();
+    if (!isPlausibleHostname(domain)) return { shouldFederate: false };
     return {
       shouldFederate: true,
       scope: "domain",
@@ -49,4 +56,13 @@ export default async function getFederationTargets(activity, created) {
   return {
     shouldFederate: false,
   };
+}
+
+// A public DNS name: dotted labels, a letter in the last label, and not
+// localhost or an IP literal.
+function isPlausibleHostname(d) {
+  if (!d || d.length > 253 || d === "localhost" || d.endsWith(".localhost")) return false;
+  if (/^[0-9.]+$/.test(d) || d.includes(":") || d.includes("[")) return false;
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) return false;
+  return /[a-z]/.test(d.split(".").pop());
 }
