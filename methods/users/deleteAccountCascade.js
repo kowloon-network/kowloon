@@ -49,6 +49,9 @@ const TOMBSTONE = (actorId) => ({
 // is the one real risk of exceeding the request timeout (confirmed generous
 // at 120s, but serial per-file S3 round-trips could still exceed it).
 async function purgeFilesInBatches(files, batchSize = 8) {
+  // No files, no storage needed -- asking for the adapter anyway made
+  // deleting a file-less account fail whenever storage was unavailable.
+  if (!files?.length) return;
   const storage = await getStorageAdapter();
   for (let i = 0; i < files.length; i += batchSize) {
     const batch = files.slice(i, i + batchSize);
