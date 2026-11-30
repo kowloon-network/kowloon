@@ -212,6 +212,18 @@ async function deleteOne(activity, targetId) {
     }
   }
 
+  // A deleted reaction is gone, not tombstoned: one reaction per person per
+  // target, so a leftover row kept counting and blocked reacting again.
+  // Recompute the target's counts (2026-11-29 audit).
+  if (parsed.type === "React") {
+    const { React: ReactModel } = await import("#schema");
+    await ReactModel.deleteOne({ id: current.id });
+    if (current.target) {
+      const { syncTargetReactState } = await import("#ActivityParser/handlers/React/index.js");
+      await syncTargetReactState(current.target);
+    }
+  }
+
   // Reply: decrement replyCount on the parent (mirror of Reply handler's bump
   // at create time). Only on the first tombstone so repeat Deletes don't
   // double-decrement.

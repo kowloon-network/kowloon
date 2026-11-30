@@ -40,7 +40,7 @@ export default async function Unblock(activity) {
         if (isActorId(s)) {
           const u = await User.findOne({ id: s }).lean();
           // if the user isn't local, still build a minimal member from actorId
-          return toMember(u || { actorId: s });
+          return toMember(u || { id: s }); // ({ actorId } gave an empty id -- 2026-11-29 audit)
         }
         // not an actorId → try DB id lookup
         const obj = await getObjectById(s);
@@ -56,7 +56,9 @@ export default async function Unblock(activity) {
 
     // remove from the actor's "blocked" circle
     const res = await Circle.updateOne(
-      { id: actor.circles.blocked },
+      // Only when they're actually there, or the count goes negative
+      // (2026-11-29 audit).
+      { id: actor.circles.blocked, "members.id": member.id },
       { $pull: { members: { id: member.id } }, $inc: { memberCount: -1 } }
     );
     const didRemove = (res.modifiedCount || 0) > 0;

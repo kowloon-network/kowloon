@@ -40,7 +40,8 @@ const TARGET_MODELS = [Post, Reply, Page, Bookmark, Group, Circle];
  */
 async function summarizeReacts(targetId) {
   const groups = await ReactModel.aggregate([
-    { $match: { target: targetId } },
+    // Tombstoned reacts don't count (2026-11-29 audit).
+    { $match: { target: targetId, deletedAt: null } },
     { $group: { _id: "$emoji", count: { $sum: 1 } } },
     { $sort: { count: -1, _id: 1 } },
   ]);
