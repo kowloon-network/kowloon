@@ -109,17 +109,24 @@ export async function pruneExports() {
   return old.length
 }
 
+const MAX_REQUEUES = 3
 async function recoverExpiredLeases() {
   const now = new Date()
+  const expired = {
+    status: 'running',
+    $or: [
+      { leaseUntil: { $lt: now } },
+      { leaseUntil: null, updatedAt: { $lt: new Date(now.getTime() - LEASE_MS) } },
+    ],
+  }
+  // Three strikes, then it fails instead of looping forever (2026-11-29 audit).
   await ExportJob.updateMany(
-    {
-      status: 'running',
-      $or: [
-        { leaseUntil: { $lt: now } },
-        { leaseUntil: null, updatedAt: { $lt: new Date(now.getTime() - LEASE_MS) } },
-      ],
-    },
-    { $set: { status: 'pending', stage: 'Restarting' }, $unset: { leaseUntil: 1 } }
+    { ...expired, requeues: { $gte: MAX_REQUEUES } },
+    { $set: { status: 'failed', stage: 'Failed', error: "This download couldn't be prepared. Please try again later." }, $unset: { leaseUntil: 1 } }
+  )
+  await ExportJob.updateMany(
+    { ...expired, requeues: { $not: { $gte: MAX_REQUEUES } } },
+    { $set: { status: 'pending', stage: 'Restarting' }, $inc: { requeues: 1 }, $unset: { leaseUntil: 1 } }
   )
 }
 

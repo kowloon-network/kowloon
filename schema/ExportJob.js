@@ -16,6 +16,9 @@ const ExportJobSchema = new Schema(
     stage:       { type: String, default: '' },  // shown in settings while it builds
     error:       { type: String },
     leaseUntil:  { type: Date },
+    // Times a crashed worker put this job back in the queue (capped, so a job
+    // that reliably kills the worker can't loop forever -- 2026-11-29 audit).
+    requeues: { type: Number, default: 0 },
     readyAt:     { type: Date },
     expiresAt:   { type: Date, index: true },
   },

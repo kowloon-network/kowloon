@@ -25,6 +25,9 @@ const BackupJobSchema = new Schema(
     // Claim lease, renewed by a heartbeat while running. Expired 'running'
     // jobs (crashed worker) are recovered on the next tick.
     leaseUntil:   { type: Date },
+    // Times a crashed worker put this job back in the queue (capped, so a job
+    // that reliably kills the worker can't loop forever -- 2026-11-29 audit).
+    requeues: { type: Number, default: 0 },
     expiresAt:    { type: Date },     // TTL -- failed jobs and restores only
   },
   { timestamps: true }

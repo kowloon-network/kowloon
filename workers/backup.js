@@ -36,6 +36,7 @@ async function updateProgress(jobId, stage, pct) {
 // LEASE_MS since the last update). Backups are simply requeued. Restores are
 // marked failed instead: re-running a half-applied restore automatically is
 // not safe -- an admin should re-trigger it deliberately.
+const MAX_REQUEUES = 3
 async function recoverExpiredLeases() {
   const now = new Date()
   const expired = {
@@ -45,9 +46,23 @@ async function recoverExpiredLeases() {
       { leaseUntil: null, updatedAt: { $lt: new Date(now.getTime() - LEASE_MS) } },
     ],
   }
+  // Three strikes: a backup that has crashed the worker three times fails
+  // instead of being retried forever.
+  await BackupJob.updateMany(
+    { ...expired, type: 'backup', requeues: { $gte: MAX_REQUEUES } },
+    {
+      $set: {
+        status: 'failed',
+        error: 'The worker stopped during this backup several times. Check disk space and memory, then try again.',
+        'progress.stage': 'Failed',
+        expiresAt: new Date(now.getTime() + JOB_TTL),
+      },
+      $unset: { leaseUntil: 1 },
+    }
+  )
   const requeued = await BackupJob.updateMany(
-    { ...expired, type: 'backup' },
-    { $set: { status: 'pending', 'progress.stage': 'Requeued after worker crash', 'progress.pct': 0 }, $unset: { leaseUntil: 1 } }
+    { ...expired, type: 'backup', requeues: { $not: { $gte: MAX_REQUEUES } } },
+    { $set: { status: 'pending', 'progress.stage': 'Requeued after worker crash', 'progress.pct': 0 }, $inc: { requeues: 1 }, $unset: { leaseUntil: 1 } }
   )
   const failed = await BackupJob.updateMany(
     { ...expired, type: 'restore' },
