@@ -46,7 +46,17 @@ export default async function init(Kowloon, ctx = {}) {
 
   const isBadValue = (v) => {
     if (v === null || v === undefined) return true;
-    if (typeof v === "string" && (v.includes("undefined") || v.includes("null"))) return true;
+    // Only the literal junk strings. "Contains null" also matched real values
+    // (an email like nullsec@..., or a key whose base64 happened to spell
+    // "null"), resetting them on every boot (2026-11-29 audit).
+    // Still catches the junk a first boot without DOMAIN produced, like
+    // "https://undefined/users/x" or "@undefined"; never touches PEM keys.
+    if (typeof v === "string") {
+      const t = v.trim();
+      if (t.startsWith("-----BEGIN")) return false;
+      if (/^(undefined|null|\[object Object\])$/.test(t)) return true;
+      if (/(^|[/@:])(undefined|null)([/.:]|$)/.test(t)) return true;
+    }
     return false;
   };
 
