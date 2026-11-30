@@ -6,9 +6,10 @@
 // viewer be a member of that circle.
 
 import route from "../utils/route.js";
-import { Group, Circle } from "#schema";
+import { Group } from "#schema";
 import { getViewerContext } from "#methods/visibility/context.js";
 import { canSeeObject } from "#methods/visibility/helpers.js";
+import { groupRoster, actionsFor, canReviewGroup } from "#methods/groups/moderation.js";
 
 export default route(async ({ params, user, set, setStatus }) => {
   const groupId = decodeURIComponent(params.id);
@@ -28,24 +29,23 @@ export default route(async ({ params, user, set, setStatus }) => {
     return;
   }
 
-  // Get members from the group's members circle
-  if (!group.circles?.members) {
-    set("members", []);
-    set("totalItems", 0);
-    return;
-  }
-
-  const membersCircle = await Circle.findOne({ id: group.circles.members })
-    .select("members")
-    .lean();
-
-  const members = (membersCircle?.members || []).map((m) => ({
-    id: m.id,
-    name: m.name,
-    icon: m.icon,
-    url: m.url,
-  }));
+  // Each member carries their role (owner/admin/moderator/member) and, for
+  // the signed-in viewer, the moderation actions they may take on them
+  // (methods/groups/moderation.js decides; clients just show the list).
+  const roster = await groupRoster(group);
+  const viewerId = user?.id || null;
+  const viewerRole = roster.roleOf(viewerId);
+  const members = roster.lists.members.map((m) => {
+    const out = { id: m.id, name: m.name, icon: m.icon, url: m.url, role: roster.roleOf(m.id) };
+    if (viewerId) out.actions = actionsFor(roster, viewerId, m.id);
+    return out;
+  });
+  // Owner first, then admins, moderators, members; stable within a role.
+  const order = { owner: 0, admin: 1, moderator: 2, member: 3 };
+  members.sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9));
 
   set("members", members);
   set("totalItems", members.length);
+  set("viewerRole", viewerRole);
+  set("viewerCanReview", canReviewGroup(viewerRole));
 });

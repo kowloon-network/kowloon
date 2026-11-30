@@ -3,10 +3,8 @@ import getObjectById from "#methods/core/getObjectById.js";
 import getSettings from "#methods/settings/get.js";
 import isServerAdmin from "#methods/auth/isServerAdmin.js";
 import { isServerModerator } from "#methods/auth/staffPolicy.js";
-import isGroupAdmin from "#methods/groups/isAdmin.js";
+import { applyGroupActivity, circleKeyOf, CIRCLE_KEYS } from "#methods/groups/moderation.js";
 import toMember from "#methods/parse/toMember.js";
-import createNotification from "#methods/notifications/create.js";
-import getMultiFederationTargets from "../utils/getMultiFederationTargets.js";
 import pullFromRemote from "#methods/federation/pullFromRemote.js";
 import { isDefederated } from "#methods/moderation/federationPolicy.js";
 import fetchRemoteServerProfile from "#methods/federation/fetchRemoteServerProfile.js";
@@ -18,63 +16,50 @@ export default async function Add(activity) {
   try {
     let settings = await getSettings();
 
-    // Support two patterns:
-    // 1. Legacy: target = circle ID (explicit circle)
-    // 2. New: to = group ID, target = optional circle ID (defaults to members)
-    let targetCircle;
-    let ownerId;
-    let ownerType;
-    let groupCircles = null;
-
+    // A group's circles (admins, moderators, members, blocked, pending) are
+    // all changed through methods/groups/moderation.js, whose rules table is
+    // the only gate. Addressed either as { to: groupId, target?: circle id or
+    // circle name } or (legacy) { target: <a group circle id> }.
     if (activity.to && /^group:[^@]+@[^@]+$/.test(activity.to)) {
-      // New pattern: to = groupId, target = optional specific circle
       const group = await Group.findOne({ id: activity.to }).select("circles").lean();
-      if (!group) return { activity, error: "Group not found" };
-
-      ownerId = activity.to;
-      ownerType = "Group";
-      groupCircles = group.circles || {};
-
-      // If target is specified, verify it belongs to this group
+      if (!group) return { activity, error: "Group not found", status: 404 };
+      let circleKey = null;
       if (activity.target) {
-        if (!activity.target.startsWith("circle:"))
-          return { activity, error: "Invalid target Circle" };
-
-        // Verify the target circle belongs to this group
-        const circleIds = Object.values(group.circles || {});
-        if (!circleIds.includes(activity.target)) {
-          return { activity, error: "Target circle does not belong to this group" };
-        }
-
-        targetCircle = await Circle.findOne({ id: activity.target });
-        if (!targetCircle) return { activity, error: "Target circle not found" };
-      } else {
-        // Default to members circle
-        if (!group.circles?.members) {
-          return { activity, error: "Group members circle not found" };
-        }
-        targetCircle = await Circle.findOne({ id: group.circles.members });
-        if (!targetCircle) return { activity, error: "Group members circle not found" };
-        activity.target = group.circles.members; // Set for downstream code
+        circleKey = CIRCLE_KEYS.includes(activity.target)
+          ? activity.target
+          : circleKeyOf(group, activity.target);
+        if (!circleKey) return { activity, error: "Target circle does not belong to this group" };
       }
-    } else {
-      // Legacy pattern: target = circle ID
-      if (!activity.target)
-        return { activity, error: "No target Circle specified" };
-      if (!activity.target.startsWith("circle:"))
-        return { activity, error: "Invalid target Circle" };
+      return applyGroupActivity({ op: "Add", activity, groupId: activity.to, circleKey });
+    }
 
-      targetCircle = await Circle.findOne({ id: activity.target });
-      if (!targetCircle) return { activity, error: "Target circle not found" };
+    // Legacy pattern: target = circle ID
+    if (!activity.target)
+      return { activity, error: "No target Circle specified" };
+    if (!activity.target.startsWith("circle:"))
+      return { activity, error: "Invalid target Circle" };
 
-      ownerId = targetCircle?.actorId || "";
-      ownerType = /^group:[^@]+@[^@]+$/.test(ownerId)
-        ? "Group"
-        : /^@[^@]+@[^@]+$/.test(ownerId)
-        ? "User"
-        : /^@[^@]+$/.test(ownerId)
-        ? "Server"
-        : "Unknown";
+    const targetCircle = await Circle.findOne({ id: activity.target });
+    if (!targetCircle) return { activity, error: "Target circle not found" };
+
+    const ownerId = targetCircle?.actorId || "";
+    const ownerType = /^group:[^@]+@[^@]+$/.test(ownerId)
+      ? "Group"
+      : /^@[^@]+@[^@]+$/.test(ownerId)
+      ? "User"
+      : /^@[^@]+$/.test(ownerId)
+      ? "Server"
+      : "Unknown";
+
+    if (ownerType === "Group") {
+      const group = await Group.findOne({ id: ownerId }).select("circles").lean();
+      if (!group) return { activity, error: "Group not found", status: 404 };
+      return applyGroupActivity({
+        op: "Add",
+        activity,
+        groupId: ownerId,
+        circleKey: circleKeyOf(group, activity.target),
+      });
     }
 
     switch (ownerType) {
@@ -99,10 +84,8 @@ export default async function Add(activity) {
         if ([settings.blockedCircle, settings.defederatedCircle].includes(activity.target))
           return { activity, error: "Use Moderation to change the server's block lists" };
         break;
-      case "Group":
-        if (!(await isGroupAdmin(activity.actorId, targetCircle.actorId)))
-          return { activity, error: "You are not a group admin" };
-        break;
+      default:
+        return { activity, error: "Unsupported circle owner type" };
     }
 
     // Normalize the "user to add" so we accept:
@@ -208,20 +191,6 @@ export default async function Add(activity) {
 
     if (resolved.length === 0) return { activity, error: "Add: no valid members resolved" };
 
-    // GROUPS ARE SERVER-ONLY FOR NOW (beta, 2026-11-24; see the Join
-    // handler): people from other servers can't be put in a group -- except
-    // its Blocked circle, which keeps them out and stays on this server.
-    if (ownerType === "Group" && activity.target !== groupCircles?.blocked) {
-      const localDomain = settings?.domain || process.env.DOMAIN || "";
-      const outsider = resolved.find((m) => {
-        const d = m?.server?.replace(/^@/, "") || (m?.id?.match(/^@[^@]+@(.+)$/) || [])[1] || "";
-        return d && d !== localDomain;
-      });
-      if (outsider) {
-        return { activity, error: "Groups are open to this server's own members only for now." };
-      }
-    }
-
     // Nobody from a defederated server goes in a circle -- that would start
     // pulling from it -- except a person's own Blocked/Muted circles and the
     // server's own lists (methods/moderation/federationPolicy.js).
@@ -291,71 +260,6 @@ export default async function Add(activity) {
       }
     }
 
-    // If adding to a Group's members circle, update each user's Groups circle,
-    // remove from pending, and notify — one member at a time.
-    if (ownerType === "Group" && res.modifiedCount > 0) {
-      const group = await Group.findOne({ id: ownerId }).lean();
-
-      // Admin-approved Add into the members circle: keep Group.memberCount in
-      // step, as Join does (toAdd only holds members actually inserted).
-      if (group?.circles?.members === activity.target) {
-        await Group.updateOne(
-          { id: ownerId },
-          { $inc: { memberCount: toAdd.length } }
-        );
-      }
-
-      for (const member of toAdd) {
-        // Add group to user's Groups circle
-        if (group?.circles?.members === activity.target) {
-          const addedUser = await User.findOne({ id: member.id }).select("circles").lean();
-          if (addedUser?.circles?.groups) {
-            const groupMember = {
-              id: group.id,
-              name: group.name || "",
-              icon: group.icon || "",
-              url: group.url || "",
-              inbox: group.inbox || "",
-              outbox: group.outbox || "",
-              server: group.server || "",
-            };
-            await Circle.updateOne(
-              { id: addedUser.circles.groups, "members.id": { $ne: group.id } },
-              { $push: { members: groupMember }, $inc: { memberCount: 1 } }
-            );
-          }
-        }
-
-        if (group?.circles?.members === activity.target && group?.circles?.pending) {
-          const pendingRemoval = await Circle.updateOne(
-            { id: group.circles.pending, "members.id": member.id },
-            { $pull: { members: { id: member.id } }, $inc: { memberCount: -1 } }
-          );
-
-          if (pendingRemoval.modifiedCount > 0) {
-            try {
-              const recipient = await User.findOne({ id: member.id }).select("prefs").lean();
-              const wantsNotification = recipient?.prefs?.notifications?.join_approved !== false;
-              if (wantsNotification) {
-                await createNotification({
-                  type: "join_approved",
-                  recipientId: member.id,
-                  actorId: activity.actorId,
-                  objectId: ownerId,
-                  objectType: "Group",
-                  activityId: activity.id,
-                  activityType: "Add",
-                  groupKey: `join_approved:${ownerId}:${member.id}`,
-                });
-              }
-            } catch (err) {
-              console.error("Failed to create join_approved notification:", err.message);
-            }
-          }
-        }
-      }
-    }
-
     // Federate to any remote members that were actually added
     const localDomain = settings?.domain || process.env.DOMAIN || "";
     const remoteMembers = toAdd.filter((m) => {
@@ -420,30 +324,16 @@ export default async function Add(activity) {
       regenerateCircleIcon(activity.target).catch(() => {});
     }
 
-    // For Group adds (join_approved being the common case), deliver the Add
-    // to each remote member's home server so it can run the handler locally
-    // and create the notification there. Without this, the approval is only
-    // recorded on the group's host and the approved user sees nothing when
-    // they log into their own server. Personal/server-admin circles keep the
-    // legacy resolveAudience path via `federate: true`.
-    // Deliver the Add to the home server(s) of any remote members — one or many.
-    // Domain-scoped target; enqueueOutbox delivers to those servers' shared
-    // inboxes without touching `activity.to`. Covers both Group and user Circles.
-    //
-    // PRIVACY: ONLY Group adds are ever sent anywhere. Adding someone to a
-    // personal Circle (Following, a user list) is private -- the person is
-    // never told, and their server must never learn which circle they're in
-    // (memory: feedback_no_follow_notifications). Server-owned circles (the
-    // admin Blocked/Defederated lists) are private moderation state too.
-    // This used to federate for every owner type; it was only stopped by an
-    // unrelated validation bug on the receiving side (found 2026-11-24).
-    const federateAdd = ownerType === "Group" && remoteMembers.length > 0;
+    // PRIVACY: an Add to a person's or the server's circle is never sent
+    // anywhere -- the person is never told, and their server must never learn
+    // which circle they're in (memory: feedback_no_follow_notifications).
+    // Group circles are handled above (methods/groups/moderation.js) and,
+    // with groups server-only for beta, don't federate either. Delivering a
+    // group approval to a remote member's server (getMultiFederationTargets)
+    // comes back with cross-server groups. Before 2026-11-30 a block of a
+    // remote person from a group pushed the Add to their server.
+    const federateAdd = false;
     let federation;
-    if (federateAdd) {
-      federation = getMultiFederationTargets(
-        ...remoteMembers.map((m) => m.id),
-      );
-    }
 
     return {
       activity,

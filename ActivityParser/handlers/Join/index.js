@@ -147,9 +147,18 @@ export default async function Join(activity, ctx = {}) {
       // Notify group admins about the join request (only if actually added to pending)
       if (updateRes.modifiedCount > 0 && target.circles?.admins) {
         try {
-          const adminCircle = await Circle.findOne({ id: target.circles.admins })
+          // Admins and moderators both review requests (2026-11-30).
+          const staffCircles = await Circle.find({
+            id: { $in: [target.circles.admins, target.circles.moderators].filter(Boolean) },
+          })
             .select("members")
             .lean();
+          const seen = new Set();
+          const adminCircle = {
+            members: staffCircles
+              .flatMap((c) => c.members || [])
+              .filter((m) => m?.id && !seen.has(m.id) && seen.add(m.id)),
+          };
 
           if (adminCircle?.members?.length > 0) {
             // Get admin IDs and fetch their prefs

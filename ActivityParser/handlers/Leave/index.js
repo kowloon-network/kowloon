@@ -106,9 +106,14 @@ export default async function Leave(activity) {
       return { activity, error: "Leave: group circles not initialized" };
     }
 
+    // Leaving also gives up any admin/moderator role (2026-11-30): otherwise
+    // an admin who left kept their powers. The owner's own roles stay.
+    const isOwner = groupDoc.actorId === activity.actorId;
     const ops = await Promise.all([
       pull(circles.members, activity.actorId),
       pull(circles.pending, activity.actorId),
+      isOwner ? { modifiedCount: 0 } : pull(circles.admins, activity.actorId),
+      isOwner ? { modifiedCount: 0 } : pull(circles.moderators, activity.actorId),
     ]);
 
     if ((ops[0].modifiedCount || 0) > 0) removedFrom.push("members");
