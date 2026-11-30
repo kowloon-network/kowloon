@@ -43,9 +43,96 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # The web app's browser tests (frontend/e2e, Playwright) against a real
+  # server and database started here. Runs on every build, including ones
+  # dispatched by a frontend/client push, so a broken screen blocks the image
+  # just like a failing server test.
+  e2e:
+    name: Browser tests
+    needs: test
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27018:27017
+        options: >-
+          --ulimit nofile=64000:64000
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Same names the local docker stack uses, so the specs need no changes.
+      DOMAIN: kwln1.local
+      PORT: "8080"
+      MONGO_URI: mongodb://localhost:27018/kowloon1
+      NODE_ENV: development
+      JWT_SECRET: ci-only-not-a-secret
+      RATE_LIMITING_ENABLED: "false"
+      ALLOW_PRIVATE_FETCH: "true"
+      CI: "true"
+    steps:
+      # The frontend installs ../client and ../design as file: packages and
+      # its test setup runs ../server/scripts/e2e-fixture.js, so check all
+      # four out side by side under their usual names.
+      - uses: actions/checkout@v4
+        with:
+          path: server
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/kowloon-frontend
+          path: frontend
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/kowloon-client
+          path: client
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/kowloon-design
+          path: design
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Point kwln1.local at this machine
+        run: echo "127.0.0.1 kwln1.local" | sudo tee -a /etc/hosts
+
+      - name: Start the server
+        working-directory: server
+        run: |
+          npm ci
+          nohup node index.js > ../server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null http://kwln1.local:8080/ && exit 0
+            sleep 2
+          done
+          echo "server did not start"; cat ../server.log; exit 1
+
+      - name: Install the web app and a browser
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the browser tests
+        working-directory: frontend
+        run: npx playwright test -c e2e/playwright.config.js
+
+      - name: Keep the report and server log if anything failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            frontend/e2e/playwright-report
+            frontend/e2e/test-results
+            server.log
+          retention-days: 7
+
   build-app:
     name: Build app image
-    needs: test
+    needs: [test, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: read
