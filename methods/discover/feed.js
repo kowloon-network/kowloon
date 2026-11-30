@@ -560,6 +560,12 @@ export function buildLayout(pools, seed, limit) {
     const slotsFrom = (s) => postSlots.filter((x) => x > s).length + 1;
     let remoteUsed = 0;
 
+    // The media row is chosen FIRST, before ordinary posts use up each
+    // author's per-page allowance -- otherwise on a server where a few people
+    // post most of the photos the row could never fill.
+    const mediaRow = takeMediaRow(counts, r);
+    if (mediaRow) remoteUsed += mediaRow.remote;
+
     const items = [];
     let prevAuthor = null;
     for (let s = 0; s <= lastSlot; s++) {
@@ -569,16 +575,12 @@ export function buildLayout(pools, seed, limit) {
         prevAuthor = sp.kind === "post" ? sp.actorId : null;
         continue;
       }
-      if (s === mediaSlot) {
-        const got = takeMediaRow(counts, r - remoteUsed);
-        if (got) {
-          items.push(got.row);
-          remoteUsed += got.remote;
-          prevAuthor = null;
-          continue;
-        }
-        // no row -> this slot is a post
+      if (s === mediaSlot && mediaRow) {
+        items.push(mediaRow.row);
+        prevAuthor = null;
+        continue;
       }
+      // (no row -> the media slot is an ordinary post slot)
       const avoid = new Set([prevAuthor, authorAt(s + 1)].filter(Boolean));
       const need = r - remoteUsed;
       const left = slotsFrom(s);
