@@ -249,6 +249,10 @@ export default async function Update(activity) {
 
     const current =
       (await Model.findOne(query).lean?.()) ?? (await Model.findOne(query));
+    // A deleted object can't be edited back to life (2026-11-29 audit).
+    if (current?.deletedAt && parsed.type !== "User") {
+      return { activity, error: `Update: target not found: ${activity.target}` };
+    }
     if (!current) {
       return { activity, error: `Update: target not found: ${activity.target}` };
     }
