@@ -35,6 +35,7 @@ export default route(async ({ req, query, user, set, setStatus }) => {
     to: "server",
     tombstoned: { $ne: true },
     objectType: "Post",
+    group: null, // group posts reach feeds only via membership (getTimeline)
   };
   if (query.type)  filter.type        = query.type;
   if (query.since) filter.publishedAt = { $gte: new Date(query.since) };

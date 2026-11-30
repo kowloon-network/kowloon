@@ -108,6 +108,35 @@ async function isCircleMember(circleId, viewerId, ctx) {
     Boolean(await Circle.exists({ id: circleId, "members.id": viewerId })));
 }
 
+/**
+ * Is the viewer a MEMBER of this group (not merely allowed to see it)?
+ * Used by the main-feed timelines: a group's posts appear in someone's feeds
+ * only if they belong to the group (owner rule, 2026-07-18), whatever the
+ * group's visibility. Reading a public group's posts on its own page is a
+ * separate rule (isGroupVisibleTo / routes/groups/posts.js).
+ *
+ * Local groups: live check of the group's members circle (admins too, as a
+ * safety net -- the creator is seeded into both). Remote groups: their
+ * circles live on the origin server, so fall back to the viewer's own Groups
+ * system circle (`joinedGroupIds`, a Set the caller already loaded).
+ */
+export async function isGroupMember(groupId, viewerId, { joinedGroupIds = null, ctx = null } = {}) {
+  if (!groupId || !viewerId) return false;
+  return memo(ctx, `gmember:${groupId}:${viewerId}`, async () => {
+    const { domain } = getServerSettings();
+    const groupDomain = kowloonId(groupId)?.domain?.toLowerCase();
+    const isLocalGroup = Boolean(domain && groupDomain === domain.toLowerCase());
+    if (!isLocalGroup) return Boolean(joinedGroupIds?.has(groupId));
+
+    const group = await Group.findOne({ id: groupId, deletedAt: null })
+      .select("circles.members circles.admins")
+      .lean();
+    const circleIds = [group?.circles?.members, group?.circles?.admins].filter(Boolean);
+    if (!circleIds.length) return false;
+    return Boolean(await Circle.exists({ id: { $in: circleIds }, "members.id": viewerId }));
+  });
+}
+
 // Has the author blocked the viewer? Blocked people never see a local
 // author's restricted posts, whatever circle they were left in.
 async function authorBlocksViewer(authorId, viewerId, ctx) {

@@ -5,7 +5,7 @@ import mongoose from "mongoose";
 import { FeedItems, FeedFanOut, Circle, User } from "#schema";
 import logger from "#methods/utils/logger.js";
 import { getServerSettings } from "#methods/settings/schemaHelpers.js";
-import { canView } from "#methods/feed/visibility.js";
+import { canView, isGroupMember } from "#methods/feed/visibility.js";
 import { getExclusionSets, domainExclusionRegex } from "#methods/visibility/context.js";
 
 function extractDomain(str) {
@@ -206,6 +206,7 @@ export default async function getTimeline({
 
   // 3. Get viewer's groups
   const groups = await getUserGroups(viewerId);
+  const joinedGroupIds = new Set(groups);
   const localGroups = groups.filter((g) => extractDomain(g) === ourDomain);
   const remoteGroupsByDomain = new Map();
 
@@ -320,7 +321,7 @@ export default async function getTimeline({
       ? { $and: [{ $or: fanOutOrConditions }, cursorCondition(cursor)] }
       : { $or: fanOutOrConditions };
     const rows = await FeedFanOut.find(query)
-      .select("_id feedItemId createdAt")
+      .select("_id feedItemId createdAt groupId")
       .sort({ createdAt: -1, _id: -1 })
       .limit(batchSize)
       .lean();
@@ -342,6 +343,17 @@ export default async function getTimeline({
         // still see it is decided live (circle/group membership, blocks,
         // the post's current audience) -- see canView (2026-11-29).
         if (!(await canView(doc, viewerId, visCtx))) continue;
+        // Group posts reach a feed only if the viewer is a MEMBER of the
+        // group (owner rule). canView alone isn't enough: it lets anyone see
+        // a public group's posts (the group page is how people find a group),
+        // and a followed author's public-group post would otherwise show up in
+        // every circle feed that author is in. The author always sees their own.
+        const postGroup = doc.group || row.groupId;
+        if (
+          postGroup &&
+          doc.actorId !== viewerId &&
+          !(await isGroupMember(postGroup, viewerId, { joinedGroupIds, ctx: visCtx }))
+        ) continue;
         picked.push(doc);
         if (picked.length >= pageSize) break;
       }

@@ -49,6 +49,10 @@ export default route(async ({ req, query, user, set, setStatus }) => {
     to: visibilityFilter,
     tombstoned: { $ne: true },
     objectType: "Post",
+    // Never a group's posts: those reach a feed only via membership
+    // (getTimeline). Group posts are coarsened to "audience" today, so this
+    // is belt-and-braces against a group post ever carrying a public tier.
+    group: null,
   };
 
   if (query.type) {

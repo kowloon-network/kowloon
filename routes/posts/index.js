@@ -28,7 +28,7 @@ router.get("/", async (req, res, next) => {
   const domain = getSetting("domain");
   const siteName = getSetting("profile")?.name || "Kowloon";
   const docs = await FeedItems.find(
-    await excludeBlockedMuted({ to: "public", tombstoned: { $ne: true }, objectType: "Post" }, null)
+    await excludeBlockedMuted({ to: "public", tombstoned: { $ne: true }, objectType: "Post", group: null }, null)
   )
     .sort({ publishedAt: -1 }).limit(20).lean();
   const proto = req.headers["x-forwarded-proto"] || "https";
