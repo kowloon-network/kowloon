@@ -183,7 +183,11 @@ export async function hydrateRemoteFile(fileId, { fetcher = safeFetch } = {}) {
       // this belongs to — every attachment File reliably has this set
       // server-side (ActivityParser/handlers/Create's back-link pass), even
       // if the client never supplied it at upload time.
-      parentObject: meta.parentObject || undefined,
+      // ...unless WE already tied this shadow to one of our own objects
+      // (adoptRemoteAttachments below: a peer's reply to our post). Our own
+      // link is the one that matches how we show it, and the origin's
+      // claim about a parent on some third server is worth less than that.
+      parentObject: localParentOf(existing) || meta.parentObject || undefined,
       // The origin's own proxy URL — used to fetch bytes below; superseded
       // as the client-facing URL once storageKey is set (fileServeUrl then
       // builds a URL on OUR proxy instead).
@@ -223,6 +227,69 @@ export async function hydrateRemoteFile(fileId, { fetcher = safeFetch } = {}) {
   } catch {
     return existing || null;
   }
+}
+
+// The shadow's parentObject, if it points at one of OUR objects.
+function localParentOf(existing) {
+  const p = existing?.parentObject;
+  if (typeof p !== "string" || !p) return null;
+  const d = kowloonId(p)?.domain;
+  return d && isLocalDomain(d) ? p : null;
+}
+
+/**
+ * Attachments a PEER put on one of OUR objects -- today, a reply from
+ * another server to one of our posts (ActivityParser/handlers/Reply).
+ *
+ * Those replies are listed from here (routes/posts/replies.js), so their
+ * attachment URLs point at OUR /files/:id proxy -- but nothing ever made a
+ * File record for the peer's file id, so every such attachment 404'd ("File
+ * not found"), for every viewer on every server. Feed posts don't hit this
+ * because pullFromRemote hydrates their media; inbound replies never did.
+ *
+ * For each file id on `authorDomain` (a peer may only attach ITS OWN files
+ * this way -- otherwise it could re-point a shadow of some third server's
+ * restricted media at one of our public posts): hydrate (meta + bytes,
+ * signed, so restricted media works too), then pin the shadow's parentObject
+ * to `parentObject` -- the reply's ROOT post, whose visibility a reply
+ * inherits -- so authorizeFileAccess gates it exactly like the post. If the
+ * origin can't be reached right now, a bare shadow is still recorded (origin
+ * URL, no bytes) so routes/files/serve.js's cache-miss self-heal can fetch
+ * it later. Never throws.
+ */
+export async function adoptRemoteAttachments(attachments, { parentObject, authorDomain, fetcher = safeFetch } = {}) {
+  const owner = String(authorDomain || "").toLowerCase();
+  if (!parentObject || !owner || isLocalDomain(owner)) return;
+  const byId = new Map();
+  for (const a of attachments || []) {
+    const fileId = a?.fileId;
+    if (typeof fileId !== "string" || !fileId.startsWith("file:")) continue;
+    if (kowloonId(fileId)?.domain?.toLowerCase() !== owner) continue;
+    if (!byId.has(fileId)) byId.set(fileId, a);
+  }
+  await Promise.all([...byId.entries()].slice(0, 20).map(async ([fileId, a]) => {
+    try {
+      await hydrateRemoteFile(fileId, { fetcher });
+      // Later re-hydrations keep this link (localParentOf above).
+      await File.updateOne(
+        { id: fileId },
+        {
+          $set: { parentObject },
+          $setOnInsert: {
+            id: fileId,
+            actorId: `@${owner}`,
+            server: `@${owner}`,
+            url: `https://${owner}/files/${encodeURIComponent(fileId)}`,
+            mediaType: normalizeRemoteMediaType(a?.mediaType),
+            to: "@public",
+          },
+        },
+        { upsert: true }
+      );
+    } catch {
+      /* non-fatal: serve.js self-heals a shadow with no bytes */
+    }
+  }));
 }
 
 // Hydrate many ids concurrently (deduped). Silent per-item failures.

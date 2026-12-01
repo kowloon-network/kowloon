@@ -21,6 +21,7 @@ import { getServerSettings } from "#methods/settings/schemaHelpers.js";
 import getMultiFederationTargets from "../utils/getMultiFederationTargets.js";
 import { authorizeInteraction } from "#methods/feed/visibility.js";
 import resolveAttachments from "#methods/files/resolveAttachment.js";
+import { adoptRemoteAttachments } from "#methods/files/hydrateRemoteFile.js";
 import buildActorEmbed from "../utils/buildActorEmbed.js";
 
 /**
@@ -200,6 +201,19 @@ export default async function Reply(activity, ctx = {}) {
     // 3. Create the Reply
     const created = await ReplyModel.create(replyData);
     activity.objectId = created.id;
+
+    // A peer's reply to one of OUR posts: its attachments are the peer's
+    // files, but this thread is listed from here with URLs on our own file
+    // proxy -- so cache them locally, gated like the root post. Without this
+    // every such attachment 404'd (methods/files/hydrateRemoteFile.js).
+    if (created.attachments?.length) {
+      const { domain: localDomain } = getServerSettings();
+      const local = (d) => !!d && d.toLowerCase() === String(localDomain || "").toLowerCase();
+      const authorDomain = kowloonId(actorId)?.domain;
+      if (!local(authorDomain) && local(kowloonId(rootId)?.domain)) {
+        await adoptRemoteAttachments(created.attachments, { parentObject: rootId, authorDomain });
+      }
+    }
 
     // Track reply count on the author's User record
     await User.updateOne({ id: actorId }, { $inc: { replyCount: 1 } });

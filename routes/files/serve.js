@@ -20,7 +20,8 @@ import kowloonId from '#methods/parse/kowloonId.js';
 import File from '#schema/File.js';
 import { getStorageAdapter } from '#methods/files/index.js';
 import isLocalDomain from '#methods/parse/isLocalDomain.js';
-import { hydrateRemoteFile } from '#methods/files/hydrateRemoteFile.js';
+import { hydrateRemoteFile, adoptRemoteAttachments } from '#methods/files/hydrateRemoteFile.js';
+import { Reply } from '#schema';
 import { authorizeFileAccess, normalizeVisibility } from '#methods/files/authorizeFileAccess.js';
 import { ALLOWED_MIME_TYPES } from '#methods/files/validateUpload.js';
 
@@ -31,7 +32,27 @@ export default async function serve(req, res) {
   if (!fileId) return res.status(400).json({ error: 'File id is required' });
 
   try {
-    const file = await File.findOne({ id: fileId, deletedAt: null }).lean();
+    let file = await File.findOne({ id: fileId, deletedAt: null }).lean();
+    if (!file) {
+      // A peer's attachment on a reply to one of our posts that arrived
+      // before inbound replies cached their media (Reply handler,
+      // adoptRemoteAttachments): adopt it now. Only for a file a stored
+      // reply by that same server actually references -- never for an
+      // arbitrary id someone asks for.
+      const fileDomain = kowloonId(fileId)?.domain;
+      if (fileDomain && !isLocalDomain(fileDomain)) {
+        const reply = await Reply.findOne({
+          'attachments.fileId': fileId,
+          actorId: { $regex: `@${fileDomain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+          deletedAt: null,
+        }).select('target').lean();
+        const rootDomain = reply?.target ? kowloonId(reply.target)?.domain : null;
+        if (rootDomain && isLocalDomain(rootDomain)) {
+          await adoptRemoteAttachments([{ fileId }], { parentObject: reply.target, authorDomain: fileDomain });
+          file = await File.findOne({ id: fileId, deletedAt: null }).lean();
+        }
+      }
+    }
     if (!file) return res.status(404).json({ error: 'File not found' });
 
     const auth = await authorizeFileAccess(file, req);
