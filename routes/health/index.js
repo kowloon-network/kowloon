@@ -37,8 +37,22 @@ async function checkStorage() {
     await withTimeout(storage.exists("__health-check"), STORAGE_TIMEOUT_MS);
     return { status: "connected" };
   } catch (err) {
-    return { status: "unreachable", error: err.message };
+    return { status: "unreachable", error: describeStorageError(err) };
   }
+}
+
+// The check is a HEAD request, and HEAD responses have no body, so the S3
+// client can only say "UnknownError". The status code still tells the admin
+// where to look.
+export function describeStorageError(err) {
+  const status = err?.$metadata?.httpStatusCode;
+  const vague = !err?.message || /^Unknown(Error)?$/.test(err.message) || /^Unknown(Error)?$/.test(err?.name || "");
+  if (!status || !vague) return err?.message || String(err);
+  if (status === 403)
+    return "access denied (HTTP 403) -- check S3_ACCESS_KEY and S3_SECRET_KEY, and that this key may read and write the bucket";
+  if (status === 400) return "storage rejected the request (HTTP 400) -- usually the wrong S3_REGION";
+  if (status === 301) return "the bucket is in a different region (HTTP 301) -- check S3_REGION";
+  return `storage answered HTTP ${status}`;
 }
 
 router.get("/", async (req, res) => {

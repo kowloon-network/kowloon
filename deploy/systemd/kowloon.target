@@ -1,0 +1,13 @@
+# Kowloon -- the app and its four background workers, started and stopped
+# together:
+#   sudo systemctl enable --now kowloon.target
+#   sudo systemctl restart kowloon.target
+#   sudo systemctl stop kowloon.target
+
+[Unit]
+Description=Kowloon (app and workers)
+Documentation=https://kowloon.network/docs/admin/install-without-docker/
+Wants=kowloon-app.service kowloon-worker-outbox.service kowloon-worker-pull.service kowloon-worker-media.service kowloon-worker-backup.service
+
+[Install]
+WantedBy=multi-user.target

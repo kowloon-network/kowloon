@@ -198,8 +198,12 @@ if (existsSync(join(publicDir, "index.html")) && process.env.SERVE_FRONTEND !== 
 
 // Start HTTP
 const port = Number(process.env.PORT || 3000);
-http.createServer(app).listen(port, "0.0.0.0", () => {
-  console.log(`HTTP listening on :${port}`);
+// Docker needs 0.0.0.0 (Caddy reaches the app over the container network).
+// A bare-metal install sets BIND_ADDRESS=127.0.0.1 so only the reverse proxy
+// on the same machine can reach the app, not the whole internet on :3000.
+const bindAddress = process.env.BIND_ADDRESS || "0.0.0.0";
+http.createServer(app).listen(port, bindAddress, () => {
+  console.log(`HTTP listening on ${bindAddress}:${port}`);
 });
 
 // Start outbox worker for federation (outbound delivery).

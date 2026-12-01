@@ -206,6 +206,73 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # The release download for installing without Docker: kowloon-<version>.tar.gz
+  # (+ .sha256) attached to the GitHub release for the tag. Built from the
+  # "release" target of Dockerfile.prod, i.e. the image's own file list and
+  # frontend build, so the two can't drift. Same test gate as the images.
+  release-tarball:
+    name: Build release tarball
+    needs: [test, e2e]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out server
+        uses: actions/checkout@v4
+        with:
+          path: kowloon-server
+
+      - name: Check out frontend
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/kowloon-frontend
+          path: kowloon-frontend
+
+      - name: Check out client library
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/kowloon-client
+          path: kowloon-client
+
+      - name: Check out design library
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/kowloon-design
+          path: kowloon-design
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build the tarball
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          kowloon-server/deploy/build-release.sh "$VERSION" . dist
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # Creates the release if it doesn't exist yet (a tag with a "-", like
+      # v0.9.0-rc.1, is marked as a prerelease), then attaches the files,
+      # replacing any from an earlier run of this job.
+      - name: Attach to the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            PRE=""
+            case "$TAG" in *-*) PRE="--prerelease" ;; esac
+            # Notes: this version's section of the changelog, if it has one.
+            awk -v v="## $VERSION " 'index($0, v) == 1 { on = 1; next } /^## / && on { exit } on' \
+              kowloon-server/CHANGELOG.md > notes.md
+            if [ ! -s notes.md ]; then
+              echo "See [CHANGELOG.md](https://github.com/$GH_REPO/blob/main/CHANGELOG.md)." > notes.md
+            fi
+            gh release create "$TAG" --verify-tag --title "Kowloon $VERSION" --notes-file notes.md $PRE
+          fi
+          gh release upload "$TAG" "dist/kowloon-$VERSION.tar.gz" "dist/kowloon-$VERSION.tar.gz.sha256" --clobber
+
   build-setup:
     name: Build setup wizard image
     needs: test

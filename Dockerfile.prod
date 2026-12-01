@@ -13,7 +13,33 @@ RUN npm install
 COPY kowloon-frontend/ ./
 RUN npm run build
 
-# Stage 2: Server image
+# Stage 2: Exactly the files the server runs (no node_modules). The image
+# below copies this whole stage into /app, and the bare-metal release tarball
+# is built from it too (target "release"), so the two can't drift apart.
+FROM scratch AS app-files
+COPY kowloon-server/package.json kowloon-server/package-lock.json ./
+COPY kowloon-server/index.js kowloon-server/Kowloon.js ./
+COPY kowloon-server/ActivityParser/ ./ActivityParser/
+COPY kowloon-server/config/ ./config/
+COPY kowloon-server/methods/ ./methods/
+COPY kowloon-server/routes/ ./routes/
+COPY kowloon-server/schema/ ./schema/
+COPY kowloon-server/scripts/ ./scripts/
+COPY kowloon-server/workers/ ./workers/
+# Shared phrasebook from the client library: push text and emails are written
+# in each recipient's language (methods/i18n reads <app>/locales).
+COPY kowloon-client/src/locales/ ./locales/
+# Built frontend from stage 1
+COPY --from=frontend-builder /workspace/frontend/dist ./public
+
+# Stage 3: The bare-metal release (kowloon-<version>.tar.gz): the same files
+# plus service files and docs. Built with deploy/build-release.sh; not used by
+# the image.
+FROM app-files AS release
+COPY kowloon-server/deploy/ ./deploy/
+COPY kowloon-server/deploy/README-BAREMETAL.md kowloon-server/CHANGELOG.md kowloon-server/LICENSE kowloon-server/NOTICE ./
+
+# Stage 4: Server image (the default target -- keep it last)
 FROM node:22-alpine
 WORKDIR /app
 
@@ -25,22 +51,8 @@ RUN apk add --no-cache ffmpeg mongodb-tools
 COPY kowloon-server/package.json kowloon-server/package-lock.json* ./
 RUN npm install --omit=dev
 
-# Copy application source
-COPY kowloon-server/index.js kowloon-server/Kowloon.js ./
-COPY kowloon-server/ActivityParser/ ./ActivityParser/
-COPY kowloon-server/config/ ./config/
-COPY kowloon-server/methods/ ./methods/
-COPY kowloon-server/routes/ ./routes/
-COPY kowloon-server/schema/ ./schema/
-COPY kowloon-server/scripts/ ./scripts/
-COPY kowloon-server/workers/ ./workers/
-
-# Shared phrasebook from the client library: push text and emails are written
-# in each recipient's language (methods/i18n reads /app/locales).
-COPY kowloon-client/src/locales/ ./locales/
-
-# Copy built frontend from stage 1
-COPY --from=frontend-builder /workspace/frontend/dist ./public
+# Application source, phrasebook and built frontend
+COPY --from=app-files / ./
 
 # Uploads directory (overridden by named volume in production)
 RUN mkdir -p /app/uploads

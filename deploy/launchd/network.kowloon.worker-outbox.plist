@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Kowloon outbox worker (delivers posts to other servers), as a macOS LaunchAgent (runs as you, while you're logged in).
+  Fine for trying Kowloon out; not tested as a production setup.
+
+  Expects:
+    /opt/kowloon/current       symlink to /opt/kowloon/releases/<version>
+    /opt/kowloon/kowloon.env   settings and secrets (mode 600)
+    /opt/kowloon/logs/         log files (create it first)
+
+  Install: cp network.kowloon.*.plist ~/Library/LaunchAgents/
+           launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/network.kowloon.worker-outbox.plist
+  See https://kowloon.network/docs/admin/install-without-docker/#macos
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>network.kowloon.worker-outbox</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/env</string>
+    <string>node</string>
+    <string>--env-file=/opt/kowloon/kowloon.env</string>
+    <string>workers/outboxPush.js</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/opt/kowloon/current</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- Homebrew on Apple silicon (/opt/homebrew) and Intel (/usr/local); node@22 is "keg-only", so its own folder comes first.
+         node, ffmpeg, mongodump and mongorestore must be on this PATH. -->
+    <key>PATH</key>
+    <string>/opt/homebrew/opt/node@22/bin:/usr/local/opt/node@22/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LOG_DIR</key>
+    <string>/opt/kowloon/logs/worker-outbox</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Restart it if it exits with an error, like systemd's Restart=on-failure. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+  <key>StandardOutPath</key>
+  <string>/opt/kowloon/logs/worker-outbox.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/opt/kowloon/logs/worker-outbox.err.log</string>
+</dict>
+</plist>

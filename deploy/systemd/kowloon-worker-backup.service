@@ -1,0 +1,66 @@
+# Kowloon -- backup worker: runs scheduled and manual backups (needs mongodump, mongorestore, tar).
+# Part of kowloon.target; see deploy/README-BAREMETAL.md and
+# https://kowloon.network/docs/admin/install-without-docker/
+#
+# Layout this unit expects:
+#   /opt/kowloon/current        symlink to /opt/kowloon/releases/<version>
+#   /etc/kowloon/kowloon.env    settings and secrets (root:kowloon, mode 0640)
+#   /var/lib/kowloon/tmp        temporary files (uploads in progress, backups
+#                               being built, video processing) -- created here
+#   /var/log/kowloon/worker-backup  this worker's app.log
+
+[Unit]
+Description=Kowloon backup worker
+Documentation=https://kowloon.network/docs/admin/install-without-docker/
+PartOf=kowloon.target
+Wants=network-online.target
+# Harmless if MongoDB or storage run elsewhere (Atlas, R2 etc.): After= on a unit that
+# doesn't exist is ignored. Starts after the app has finished starting up
+# (see ExecStartPost in kowloon-app.service).
+After=network-online.target mongod.service garage.service kowloon-app.service
+
+[Service]
+Type=simple
+User=kowloon
+Group=kowloon
+WorkingDirectory=/opt/kowloon/current
+EnvironmentFile=/etc/kowloon/kowloon.env
+Environment=TMPDIR=/var/lib/kowloon/tmp
+Environment=LOG_DIR=/var/log/kowloon/worker-backup
+ExecStart=/usr/bin/env node workers/backup.js
+SyslogIdentifier=kowloon-worker-backup
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+StateDirectory=kowloon kowloon/tmp
+StateDirectoryMode=0750
+LogsDirectory=kowloon kowloon/worker-backup
+LogsDirectoryMode=0750
+UMask=0027
+
+# Hardening. The worker only writes to the state and log directories above (and
+# talks to MongoDB and storage over the network).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Not MemoryDenyWriteExecute: Node's JIT needs writable+executable memory.
+
+[Install]
+WantedBy=kowloon.target

@@ -1,0 +1,73 @@
+# Kowloon -- the web app and API (serves the web frontend too).
+# Part of kowloon.target; see deploy/README-BAREMETAL.md and
+# https://kowloon.network/docs/admin/install-without-docker/
+#
+# Layout this unit expects:
+#   /opt/kowloon/current        symlink to /opt/kowloon/releases/<version>
+#   /etc/kowloon/kowloon.env    settings and secrets (root:kowloon, mode 0640)
+#   /var/lib/kowloon/tmp        temporary files (uploads in progress, backups
+#                               being built, video processing) -- created here
+#   /var/log/kowloon/app        app.log (the admin panel's log viewer reads it)
+
+[Unit]
+Description=Kowloon app
+Documentation=https://kowloon.network/docs/admin/install-without-docker/
+PartOf=kowloon.target
+Wants=network-online.target
+# Harmless if MongoDB or storage run elsewhere (Atlas, R2 etc.): After= on a unit that
+# doesn't exist is ignored.
+After=network-online.target mongod.service garage.service
+
+[Service]
+Type=simple
+User=kowloon
+Group=kowloon
+WorkingDirectory=/opt/kowloon/current
+EnvironmentFile=/etc/kowloon/kowloon.env
+Environment=TMPDIR=/var/lib/kowloon/tmp
+Environment=LOG_DIR=/var/log/kowloon/app
+ExecStart=/usr/bin/env node index.js
+SyslogIdentifier=kowloon-app
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+# "Started" means "answering on its port", which only happens once the app has
+# connected to MongoDB and, on the very first start, created its settings and
+# your admin account. The workers are ordered after this unit, so they wait
+# for it: starting them all at once on an empty database made duplicate
+# settings (seen on first boot, 2026-12-01). Checks 127.0.0.1 -- fine with
+# BIND_ADDRESS=127.0.0.1 or 0.0.0.0.
+ExecStartPost=/bin/bash -c 'for i in $$(seq 1 170); do kill -0 "$$MAINPID" 2>/dev/null || exit 1; (exec 3<>/dev/tcp/127.0.0.1/$${PORT:-3000}) 2>/dev/null && exit 0; sleep 1; done; echo "kowloon-app is not answering on port $${PORT:-3000}" >&2; exit 1'
+TimeoutStartSec=180
+
+StateDirectory=kowloon kowloon/tmp
+StateDirectoryMode=0750
+LogsDirectory=kowloon kowloon/app
+LogsDirectoryMode=0750
+UMask=0027
+
+# Hardening. The app only writes to the state and log directories above (and
+# talks to MongoDB and storage over the network).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Not MemoryDenyWriteExecute: Node's JIT needs writable+executable memory.
+
+[Install]
+WantedBy=kowloon.target

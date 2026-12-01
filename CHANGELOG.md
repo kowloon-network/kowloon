@@ -41,6 +41,14 @@ see **Before you upgrade**.
   `KOWLOON_VERSION` to install a specific version.
 - Kowloon now runs on 64-bit ARM as well as Intel/AMD, so a Raspberry
   Pi 5 can host a server.
+- You can install without Docker: each release now comes with a download,
+  `kowloon-<version>.tar.gz`, holding the same files the Docker image runs,
+  plus systemd units (and macOS launchd files). See
+  https://kowloon.network/docs/admin/install-without-docker/
+- New setting `BIND_ADDRESS` (default `0.0.0.0`): set it to `127.0.0.1` to
+  keep the app off the network when a proxy on the same machine fronts it.
+- `/health` now says what a storage failure probably means (wrong keys,
+  wrong region) instead of "UnknownError".
 - An app Settings screen for server admins, with the email confirmation
   switch (in the next app build).
 
