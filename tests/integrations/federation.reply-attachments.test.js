@@ -16,6 +16,7 @@
 // (same harness as federation.replies-on-behalf.test.js).
 
 import crypto from "node:crypto";
+import { useMemoryStorageIfNoBucket } from "../helpers/memoryStorage.js";
 
 const PEER = "peer.example";
 const THIRD = "third.example";
@@ -63,6 +64,7 @@ const repliesAs = (viewer) =>
 
 beforeAll(async () => {
   process.env.ALLOW_PRIVATE_FETCH = "true";
+  await useMemoryStorageIfNoBucket(); // CI has no MinIO
   makeKey(PEER);
   realFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {

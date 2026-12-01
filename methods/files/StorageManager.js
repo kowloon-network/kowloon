@@ -27,4 +27,10 @@ export function resetAdapter() {
   adapterInstance = null;
 }
 
+// Tests only: install a stand-in adapter (e.g. in-memory) where there is no
+// object storage, as in CI.
+export function setStorageAdapterForTests(adapter) {
+  adapterInstance = adapter;
+}
+
 export default { getStorageAdapter, resetAdapter };

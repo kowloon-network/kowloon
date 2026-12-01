@@ -1,0 +1,33 @@
+// In-memory stand-in for the S3 adapter, for tests that store and serve file
+// bytes where there is no MinIO (CI). Only the methods those paths use.
+import { Readable } from "node:stream";
+
+export async function useMemoryStorageIfNoBucket() {
+  if (process.env.S3_BUCKET) return null;
+  const { setStorageAdapterForTests } = await import("#methods/files/StorageManager.js");
+  const objects = new Map();
+  let n = 0;
+  const adapter = {
+    async upload(buffer, { originalFileName = "file", prefix = "", contentType } = {}) {
+      const key = `${prefix}${Date.now()}-${++n}-${originalFileName}`;
+      objects.set(key, { buffer: Buffer.from(buffer), contentType });
+      return { key, size: buffer.length };
+    },
+    async exists(key) { return objects.has(key); },
+    async getMetadata(key) {
+      const o = objects.get(key);
+      return o ? { size: o.buffer.length, contentType: o.contentType } : null;
+    },
+    async getStream(key, range = null) {
+      const o = objects.get(key);
+      if (!o) throw new Error("NoSuchKey");
+      let buf = o.buffer;
+      const m = range && /bytes=(\d+)-(\d*)/.exec(range);
+      if (m) buf = buf.subarray(Number(m[1]), m[2] ? Number(m[2]) + 1 : undefined);
+      return Readable.from([buf]);
+    },
+    async delete(key) { objects.delete(key); },
+  };
+  setStorageAdapterForTests(adapter);
+  return adapter;
+}
