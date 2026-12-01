@@ -119,6 +119,9 @@ done
 echo ""
 echo -e "${BOLD}Your server's public IP address is: ${GREEN}${SERVER_IP:-unknown}${RESET}"
 echo "Make sure your domain's A record points to this IP before continuing."
+echo "(Just trying it out, or running it on your home network? Use a name ending"
+echo " in .test, .lan or .local instead: no DNS needed, and the server signs its"
+echo " own certificate.)"
 echo ""
 
 # ── Pull setup image ──────────────────────────────────────────────────────────
@@ -217,6 +220,16 @@ if [[ -n "$COHOST_NET" ]]; then
   exit 0
 fi
 
+# Local mode (same rule as the wizard): a name that only exists on this
+# network. Caddy signs its own certificate; reach it here directly, since this
+# machine may not resolve the name itself.
+LOCAL_MODE=""
+if [[ "$DOMAIN" =~ (^localhost$|\.(localhost|local|lan|test|home\.arpa|internal)$) ]]; then
+  LOCAL_MODE=1
+fi
+CURL_RESOLVE=()
+[[ -n "$LOCAL_MODE" ]] && CURL_RESOLVE=(--resolve "${DOMAIN}:443:127.0.0.1")
+
 info "Waiting for Kowloon to become available..."
 
 MAX_WAIT=120
@@ -226,7 +239,7 @@ HEALTH_URL="https://${DOMAIN}/health"
 while true; do
   # 200 = up ("ok", or "degraded" while a worker is still starting);
   # 503 = database or storage not reachable yet. No python needed.
-  CODE=$(curl -sk -o /dev/null -w "%{http_code}" --max-time 5 "$HEALTH_URL" 2>/dev/null || true)
+  CODE=$(curl -sk "${CURL_RESOLVE[@]}" -o /dev/null -w "%{http_code}" --max-time 5 "$HEALTH_URL" 2>/dev/null || true)
   if [[ "$CODE" == "200" ]]; then
     break
   fi
@@ -249,6 +262,17 @@ echo -e "${GREEN}${BOLD}========================================================
 echo ""
 echo -e "  Your server: ${BOLD}https://${DOMAIN}${RESET}"
 echo ""
+if [[ -n "$LOCAL_MODE" ]]; then
+  LAN_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}')
+  echo "  This is a local install. On each computer you'll use it from, add this"
+  echo "  line to its hosts file (/etc/hosts on Mac and Linux):"
+  echo ""
+  echo -e "    ${BOLD}${LAN_IP:-THIS-MACHINE-IP} ${DOMAIN}${RESET}"
+  echo ""
+  echo "  Browsers warn about the certificate the first time: this server signed"
+  echo "  it itself. That's expected on a local install."
+  echo ""
+fi
 echo "  Useful commands (run from $INSTALL_DIR):"
 echo "    docker compose logs -f       # follow logs"
 echo "    docker compose restart       # restart all services"

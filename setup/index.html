@@ -605,7 +605,9 @@
     try {
       const r = await fetch(`/check-dns?domain=${encodeURIComponent(domain)}`);
       const d = await r.json();
-      if (d.ok && d.pointsHere === true) {
+      if (d.local) {
+        dnsStatus.innerHTML = badge("ok", "Local address: this server will use its own certificate. Good for a test or a home network; other servers can't reach it.");
+      } else if (d.ok && d.pointsHere === true) {
         dnsStatus.innerHTML = badge("ok", "DNS resolves to this server ✓");
       } else if (d.ok && d.pointsHere === false) {
         dnsStatus.innerHTML = badge("warn",
@@ -697,6 +699,9 @@
         // the wiring guide.
         const tlsStep = document.querySelector('[data-step="tls"] .step-label');
         if (tlsStep) tlsStep.textContent = "TLS via the existing server's Caddy (see COHOST-SETUP.md)";
+      } else if (data.local) {
+        const tlsStep = document.querySelector('[data-step="tls"] .step-label');
+        if (tlsStep) tlsStep.textContent = "Creating a local certificate";
       } else if (selfSsl) {
         // Relabel the TLS step for self-managed mode
         const tlsStep = document.querySelector('[data-step="tls"] .step-label');
@@ -704,7 +709,7 @@
       }
       viewForm.style.display = "none";
       viewProg.style.display = "block";
-      runProgressSteps(domain, selfSsl, listenPort, !!data.coHost);
+      runProgressSteps(domain, selfSsl, listenPort, !!data.coHost, !!data.local);
 
     } catch (err) {
       showErrors(["Could not reach the installer server. Please refresh and try again."]);
@@ -717,7 +722,7 @@
   // install.sh has already exited the setup container by the time docker compose
   // is running. We can't poll the new server until it's up. The steps below are
   // timed estimates — the final step polls the /health endpoint.
-  async function runProgressSteps(domain, selfSsl, listenPort, coHost) {
+  async function runProgressSteps(domain, selfSsl, listenPort, coHost, local) {
     await step("config", 400);
     await step("pull",   12000);  // docker pull can take a while
     await step("mongo",  5000);
@@ -735,7 +740,7 @@
       await waitForHealth(domain);
       await step("tls",  2000);
     }
-    showDone(domain, selfSsl, listenPort, coHost);
+    showDone(domain, selfSsl, listenPort, coHost, local);
   }
 
   async function step(name, delay) {
@@ -794,14 +799,23 @@
     else icon.innerHTML = "&#9675;";
   }
 
-  function showDone(domain, selfSsl, listenPort, coHost) {
+  function showDone(domain, selfSsl, listenPort, coHost, local) {
     viewProg.style.display = "none";
     viewDone.style.display = "block";
     const url = selfSsl ? `http://${domain}:${listenPort}` : `https://${domain}`;
     document.getElementById("done-domain-text").textContent = url;
     document.getElementById("done-admin-path").textContent  = `${url}/admin`;
     document.getElementById("done-link").href = url;
-    if (coHost) {
+    if (local) {
+      const hint = document.querySelector("#view-done .hint");
+      const ip = location.hostname;
+      if (hint) hint.innerHTML =
+        `This is a local install. On each computer you'll use it from, point ` +
+        `<strong>${domain}</strong> at this machine by adding this line to its hosts file ` +
+        `(<code>/etc/hosts</code> on Mac and Linux):<br><code>${ip} ${domain}</code><br>` +
+        `Your browser will warn about the certificate the first time, because this server ` +
+        `signed it itself. That's expected on a local install.`;
+    } else if (coHost) {
       const hint = document.querySelector("#view-done .hint");
       if (hint) hint.innerHTML =
         `One step left. This server is running but no proxy is fronting it yet. ` +

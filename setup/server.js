@@ -38,10 +38,19 @@ app.get("/status", (_req, res) => {
   res.json({ configured: existsSync(join(CONFIG_DIR, ".env")) });
 });
 
+// Local mode: a name that only exists on this network (a test install, a Pi
+// at home). No public DNS and no Let's Encrypt -- Caddy signs its own
+// certificate instead, and the browser warns once.
+const LOCAL_NAME = /(^localhost$|\.(localhost|local|lan|test|home\.arpa|internal)$)/i;
+function isLocalName(domain) {
+  return LOCAL_NAME.test(String(domain || "").trim().replace(/^https?:\/\//, "").replace(/[:/].*$/, ""));
+}
+
 // DNS check — non-blocking, returns whether domain resolves
 app.get("/check-dns", async (req, res) => {
   const domain = String(req.query.domain || "").trim();
   if (!domain) return res.json({ ok: false, error: "No domain provided" });
+  if (isLocalName(domain)) return res.json({ ok: true, local: true });
   try {
     const addresses = await dns.resolve4(domain);
     const serverIp = await getPublicIp();
@@ -309,8 +318,13 @@ DISABLE_INPROCESS_OUTBOX_WORKER=true
       - internal`;
 
   // ── Write Caddyfile (only when Caddy is managing TLS) ──────────────────────
+  const localMode = isLocalName(cleanDomain);
   const caddyContent = `# Managed by Kowloon — do not edit directly.
-# Caddy will automatically obtain a TLS certificate via Let's Encrypt.
+${localMode
+  ? `# Local mode: ${cleanDomain} only exists on your own network, so Caddy signs
+# its own certificate (browsers warn once). Reinstall with a public domain to
+# get a Let's Encrypt certificate.`
+  : "# Caddy will automatically obtain a TLS certificate via Let's Encrypt."}
 
 {
     servers {
@@ -321,7 +335,7 @@ DISABLE_INPROCESS_OUTBOX_WORKER=true
 }
 
 ${cleanDomain} {
-    reverse_proxy app:3000 {
+${localMode ? "    tls internal\n" : ""}    reverse_proxy app:3000 {
         transport http {
             read_timeout  120s
             write_timeout 120s
@@ -530,6 +544,7 @@ networks:
     ok: true,
     domain: cleanDomain,
     selfManagedSsl,
+    local: localMode,
     appPort: port,
     coHost: isCoHost,
     edgeNetwork: isCoHost ? edgeNet : undefined,
