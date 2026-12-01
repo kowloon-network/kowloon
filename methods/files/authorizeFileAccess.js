@@ -41,7 +41,16 @@ async function getParentTo(parentId) {
   }
   const Model = PARENT_MODELS[parsed.type];
   if (!Model) return null;
-  const doc = await Model.findOne({ id: parentId, deletedAt: null }).select('to actorId').lean();
+  const doc = await Model.findOne({ id: parentId, deletedAt: null }).select('to actorId target').lean();
+  // A reply's own `to` is always blank (it inherits from the post it hangs
+  // off); blank must not read as public. Follow it to the root instead.
+  if (parsed.type === 'Reply') {
+    if (!doc) return null;
+    const root = doc.target ? kowloonId(doc.target) : null;
+    if (!root?.type || root.type === 'Reply') return doc.actorId || null;
+    if (root.domain && !isLocalDomain(root.domain)) return doc.actorId || null;
+    return (await getParentTo(doc.target)) ?? doc.actorId ?? null;
+  }
   return doc?.to ?? null;
 }
 
@@ -175,6 +184,21 @@ export async function authorizeFileAccess(file, req) {
   let allowed = false;
   let viewerId = null;
   let identified = false;
+
+  // Our user's attachment on a reply to a post hosted elsewhere: the host
+  // server lists that thread (gated by its own rules) and serves the bytes
+  // from its cache, so it alone may fetch them, signed (2026-12-01).
+  if (parentIsRemote && req.get('Signature')) {
+    const sig = await verifyHttpSignature(req);
+    if (sig.ok) {
+      identified = true;
+      const signerDomain = String(kowloonId(sig.keyId)?.domain || '').toLowerCase();
+      const parentDomain = String(kowloonId(file.parentObject)?.domain || '').toLowerCase();
+      if (signerDomain && signerDomain === parentDomain) {
+        return { allowed: true, identified, viewerId: null, effectiveTo, parentIsRemote };
+      }
+    }
+  }
 
   if (!parentIsRemote && req.get('Signature')) {
     const sig = await verifyHttpSignature(req);

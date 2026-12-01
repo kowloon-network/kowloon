@@ -13,6 +13,7 @@ import {
   Circle,
   User,
   FeedItems,
+  File,
 } from "#schema";
 import createNotification from "#methods/notifications/create.js";
 import notifyMentions from "#methods/mentions/notify.js";
@@ -206,6 +207,22 @@ export default async function Reply(activity, ctx = {}) {
     // files, but this thread is listed from here with URLs on our own file
     // proxy -- so cache them locally, gated like the root post. Without this
     // every such attachment 404'd (methods/files/hydrateRemoteFile.js).
+    // Our own user's attachments: tie them to the ROOT post, so they are
+    // shown to exactly the people who can see the thread (a reply's own `to`
+    // is always blank, which used to read as public -- 2026-12-01). For a
+    // root on another server, authorizeFileAccess lets that server fetch
+    // them (it hosts the thread) and gates our local viewers via FeedItems.
+    // Only the author's own, not-yet-linked uploads (same rule as Create).
+    if (created.attachments?.length) {
+      const ids = created.attachments.map((a) => a?.fileId).filter(Boolean);
+      if (ids.length) {
+        await File.updateMany(
+          { id: { $in: ids }, actorId, $or: [{ parentObject: { $exists: false } }, { parentObject: null }] },
+          { $set: { parentObject: rootId } },
+        );
+      }
+    }
+
     if (created.attachments?.length) {
       const { domain: localDomain } = getServerSettings();
       const local = (d) => !!d && d.toLowerCase() === String(localDomain || "").toLowerCase();
