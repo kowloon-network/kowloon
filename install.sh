@@ -64,11 +64,17 @@ fi
 
 if ! docker info &>/dev/null; then
   if sudo docker info &>/dev/null; then
-    warn "Docker requires sudo on this system. Re-run the installer with: sudo -E bash install.sh"
-    warn "Or add your user to the docker group: sudo usermod -aG docker \$USER && newgrp docker"
-    exit 1
+    # Usual right after Docker is installed: this user isn't in the docker
+    # group yet, and joining only takes effect at the next login. Carry on
+    # through sudo for this install, and add them for next time.
+    info "Using sudo for Docker during this install."
+    if [[ "$(id -u)" != "0" ]] && ! id -nG | grep -qw docker; then
+      sudo usermod -aG docker "$USER" && info "Added $USER to the docker group (takes effect at your next login)."
+    fi
+    docker() { sudo docker "$@"; }
+  else
+    error "Docker is installed but not running. Start Docker and try again."
   fi
-  error "Docker is installed but not running. Start Docker and try again."
 fi
 
 DOCKER_VERSION=$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo "unknown")
@@ -142,9 +148,13 @@ fi
 # ── Run setup container ───────────────────────────────────────────────────────
 info "Starting installation wizard..."
 echo ""
+LAN_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}')
 echo -e "  Open this URL in your browser: ${BOLD}http://${SERVER_IP:-<your-server-ip>}:${SETUP_PORT}${RESET}"
 echo ""
-echo "  (If running locally, use: http://localhost:${SETUP_PORT})"
+if [[ -n "$LAN_IP" && "$LAN_IP" != "$SERVER_IP" ]]; then
+  echo -e "  From your own network: ${BOLD}http://${LAN_IP}:${SETUP_PORT}${RESET}"
+fi
+echo "  (On this machine itself: http://localhost:${SETUP_PORT})"
 echo ""
 echo "  The installer will guide you through the rest of the setup."
 echo "  This terminal will wait until you complete the form..."
@@ -263,7 +273,6 @@ echo ""
 echo -e "  Your server: ${BOLD}https://${DOMAIN}${RESET}"
 echo ""
 if [[ -n "$LOCAL_MODE" ]]; then
-  LAN_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}')
   echo "  This is a local install. On each computer you'll use it from, add this"
   echo "  line to its hosts file (/etc/hosts on Mac and Linux):"
   echo ""
