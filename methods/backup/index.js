@@ -16,13 +16,13 @@ import mongoose from 'mongoose'
 import { spawn } from 'child_process'
 import { createWriteStream, createReadStream } from 'fs'
 import { mkdir, rm, readdir, stat, readFile, writeFile } from 'fs/promises'
-import { join, relative } from 'path'
+import { join, relative, sep } from 'path'
 import { tmpdir } from 'os'
 import { pipeline as pipelineCallback } from 'stream'
 import { promisify } from 'util'
-import { PutObjectCommand } from '@aws-sdk/client-s3'
 import { Upload } from '@aws-sdk/lib-storage'
 import { getStorageAdapter } from '#methods/files/index.js'
+import { extractArchiveStream } from './archiveStream.js'
 import { sendEmail } from '#methods/email/index.js'
 import { backupReadyEmail } from '#methods/email/templates.js'
 import { adminEmails, formatBytes } from './manage.js'
@@ -77,15 +77,6 @@ async function putFileAtKey(storage, key, filePath, contentType = 'application/o
     params: { Bucket: storage.bucket, Key: key, Body: createReadStream(filePath), ContentType: contentType },
   }).done()
   return size
-}
-
-async function putBufAtKey(storage, key, buf, contentType = 'application/octet-stream') {
-  await storage.client.send(new PutObjectCommand({
-    Bucket: storage.bucket,
-    Key: key,
-    Body: buf,
-    ContentType: contentType,
-  }))
 }
 
 // ── runBackup ─────────────────────────────────────────────────────────────────
@@ -245,30 +236,24 @@ export async function runRestore(job, updateProgress) {
   await mkdir(workDir, { recursive: true })
 
   try {
-    // 1. Download archive from S3 ──────────────────────────────────────────────
-    await updateProgress('Downloading archive', 10)
-    logger.info(`[restore] Downloading archive: ${job.archiveKey}`)
-
-    const archivePath = join(workDir, 'archive.tar.gz')
-    await downloadObjectToFile(storage, job.archiveKey, archivePath)
-
-    // 2. Extract archive ───────────────────────────────────────────────────────
-    await updateProgress('Extracting archive', 20)
+    // 1+2. Stream the archive from S3 straight into tar ───────────────────────
+    // (It used to be downloaded to disk first and then extracted, which
+    // needed room for the archive twice over.)
+    await updateProgress('Downloading and extracting archive', 10)
+    logger.info(`[restore] Streaming archive: ${job.archiveKey}`)
 
     const extractDir = join(workDir, 'extracted')
     await mkdir(extractDir, { recursive: true })
 
-    await new Promise((resolve, reject) => {
-      const proc = spawn('tar', ['-xzf', archivePath, '-C', extractDir], {
-        stdio: ['ignore', 'ignore', 'pipe'],
-      })
-      const stderr = []
-      proc.stderr.on('data', (d) => stderr.push(d))
-      proc.on('close', (code) => {
-        if (code === 0) resolve()
-        else reject(new Error(`tar -xzf exited ${code}: ${Buffer.concat(stderr).toString()}`))
-      })
-      proc.on('error', reject)
+    let total = 0
+    try { total = (await storage.getMetadata(job.archiveKey))?.size || 0 } catch { /* progress only */ }
+    let lastPct = 10
+    await extractArchiveStream(await storage.getStream(job.archiveKey), extractDir, {
+      onBytes: (n) => {
+        if (!total) return
+        const pct = 10 + Math.floor((n / total) * 25)
+        if (pct > lastPct) { lastPct = pct; updateProgress('Downloading and extracting archive', pct).catch(() => {}) }
+      },
     })
 
     const manifestPath = join(extractDir, 'manifest.json')
@@ -317,10 +302,10 @@ export async function runRestore(job, updateProgress) {
 
     for (let i = 0; i < fileList.length; i++) {
       const absPath = fileList[i]
-      const relKey = relative(filesDir, absPath)
-      const buf = await readFile(absPath)
-
-      await putBufAtKey(storage, relKey, buf)
+      const relKey = relative(filesDir, absPath).split(sep).join('/')
+      // Streamed (multipart), not read into a Buffer: one big video would
+      // otherwise need its whole size in RAM, and PutObject stops at 5 GB.
+      await putFileAtKey(storage, relKey, absPath)
 
       if (i % 10 === 0) {
         const pct = 60 + Math.round((i / Math.max(fileList.length, 1)) * 30)

@@ -13,6 +13,8 @@ import {
   adoptOrphanArchives, keepFinishedBackups,
 } from '#methods/backup/manage.js'
 import { pollExportOnce, pruneExports } from '#methods/export/jobs.js'
+import { abortStaleRestoreUploads } from '#methods/backup/restoreUpload.js'
+import { getStorageAdapter } from '#methods/files/index.js'
 import logger from '#methods/utils/logger.js'
 import redactUri from '#methods/utils/redactUri.js'
 
@@ -228,6 +230,9 @@ async function main() {
         lastExportPrune = Date.now()
         const pruned = await pruneExports()
         if (pruned) logger.info('[backup-worker] Pruned expired data exports', { pruned })
+        // Restore archives the browser started uploading but never finished.
+        const abandoned = await abortStaleRestoreUploads(await getStorageAdapter()).catch(() => 0)
+        if (abandoned) logger.info('[backup-worker] Discarded abandoned restore uploads', { abandoned })
       }
       await pollExportOnce()
     } catch (err) {
