@@ -53,16 +53,18 @@ async function modRefusal(req, list, rawTarget, { removing = false } = {}) {
   return null;
 }
 
-// Tell every admin when a moderator changes who's defederated.
-async function tellAdmins(req, user, text) {
+// Tell every admin when a moderator changes who's defederated. `key` is a
+// notif.text.* phrase ("staffDefederated", ...); a reason picks its
+// "...Reason" variant.
+async function tellAdmins(req, user, key, { domain: target, reason } = {}) {
   if (req.staffRole !== "mod") return;
   const domain = getSetting("domain");
   const who = user.profile?.name || user.username || user.id;
-  text = text.replace(/^A moderator/, `${who} (moderator)`);
   await notifyStaff({
     actorId: user.id,
     adminsOnly: true,
-    summary: text,
+    key: `notif.text.${key}${reason ? "Reason" : ""}`,
+    vars: { who, domain: target, reason: reason || "" },
     href: `https://${domain}/admin/moderation`,
   });
 }
@@ -154,11 +156,11 @@ router.post(
       summary: body?.summary,
       confirmBan: body?.confirmBan === true,
     });
-    const why = result.member?.summary ? ` Reason: ${result.member.summary}` : "";
+    const reason = result.member?.summary || "";
     if (body?.list === "defederated") {
-      await tellAdmins(req, user, `A moderator defederated ${target.domain}.${why}`);
+      await tellAdmins(req, user, "staffDefederated", { domain: target.domain, reason });
     } else if (wasDefederated) {
-      await tellAdmins(req, user, `A moderator moved ${target.domain} from Defederated to Blocked, so it's federating again.${why}`);
+      await tellAdmins(req, user, "staffRefederated", { domain: target.domain, reason });
     }
     setStatus(201);
     set("ok", true);
@@ -201,7 +203,7 @@ router.delete(
     }
     const id = await removeFromList({ list: params.list, id: rawId });
     if (params.list === "defederated") {
-      await tellAdmins(req, user, `A moderator lifted the defederation of ${String(id).replace(/^@/, "")}.`);
+      await tellAdmins(req, user, "staffLifted", { domain: String(id).replace(/^@/, "") });
     }
     set("ok", true);
     set("id", id);

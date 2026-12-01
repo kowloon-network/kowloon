@@ -229,8 +229,6 @@ export async function notifyPromotion({ group, recipientId, actorId, role, activ
   try {
     const recipient = await User.findOne({ id: recipientId }).select("prefs").lean();
     if (!recipient) return;
-    const summary =
-      role === "admin" ? `You're now an admin of ${group.name || "a group"}` : `You're now a moderator of ${group.name || "a group"}`;
     await createNotification({
       type: "moderation",
       recipientId,
@@ -239,7 +237,6 @@ export async function notifyPromotion({ group, recipientId, actorId, role, activ
       objectType: "Group",
       activityId,
       activityType: "Add",
-      summary,
       key: role === "admin" ? "notif.text.groupMadeAdmin" : "notif.text.groupMadeModerator",
       vars: { group: group.name || "" },
       href: `/groups/${encodeURIComponent(group.id)}`,

@@ -5,6 +5,7 @@ import { Notification, User, Reply } from "#schema";
 import mongoose from "mongoose";
 import { getServerSettings } from "#methods/settings/schemaHelpers.js";
 import sendPush from "#methods/push/send.js";
+import { t, plain, resolveLanguage, DEFAULT_LANGUAGE } from "#methods/i18n/index.js";
 
 /**
  * Create a notification
@@ -16,10 +17,13 @@ import sendPush from "#methods/push/send.js";
  * @param {string} [params.objectType] - Type of the object (Post, Group, etc.)
  * @param {string} [params.activityId] - ID of the triggering activity
  * @param {string} [params.activityType] - Type of the triggering activity
- * @param {string} [params.summary] - Custom summary text (auto-generated if not provided)
- * @param {string} [params.key] - Phrasebook key for a custom summary (notif.text.*)
+ * @param {string} [params.key] - Phrasebook key for the message
+ *   (notif.text.*). The stored English `summary` and the push text (in the
+ *   recipient's prefs.lang) are both rendered from it. Default: from `type`.
  * @param {Object} [params.vars] - Variables for `key`. `name` (the actor's
  *   name) is always filled in.
+ * @param {string} [params.summary] - Fixed text with no phrasebook key (shown
+ *   as-is to everyone). Only for text that has no translation.
  * @param {string} [params.href] - Custom href (auto-generated if not provided)
  * @param {string} [params.groupKey] - Key for aggregating notifications
  * @param {Object|null} [params.actor] - Pre-fetched actor ({ id, profile }); skips the lookup
@@ -56,9 +60,10 @@ export default async function createNotification(params) {
     // Never notify someone about a person they've blocked or muted
     // (2026-11-29 audit: mentions, replies-to-replies and reactions all
     // reached blockers). One check here covers every caller.
+    let recipient = null;
     if (actorId && recipientId) {
-      const recipient = await User.findOne({ id: recipientId })
-        .select("circles.blocked circles.muted")
+      recipient = await User.findOne({ id: recipientId })
+        .select("circles.blocked circles.muted prefs.lang")
         .lean();
       const lists = [recipient?.circles?.blocked, recipient?.circles?.muted].filter(Boolean);
       if (lists.length) {
@@ -77,13 +82,13 @@ export default async function createNotification(params) {
     const actorName = actor?.profile?.name || actorId;
     const actorIcon = actor?.profile?.icon;
 
-    // Generate summary if not provided
-    const generated = customSummary ? null : generateSummary(type, actorName, objectType);
-    const summary = customSummary || generated.summary;
-    // A custom summary without a key has no translation: leave key unset so
-    // apps show the English summary as-is.
-    const key = customSummary ? customKey : generated.key;
+    // The message: a phrasebook key + vars (apps render it in the reader's
+    // language), and `summary`, the same message in English (older apps,
+    // search, logs). A summary given without a key has no translation and is
+    // shown as-is.
+    const key = customSummary && !customKey ? undefined : customKey || defaultKey(type);
     const vars = key ? { ...(customVars || {}), name: actorName } : undefined;
+    const summary = key ? plain(t(DEFAULT_LANGUAGE, key, vars)) : customSummary;
 
     // The app opens notifications at /post/:id, but replies have no standalone
     // page — reacting to / replying to a reply produced a notification pointing
@@ -161,10 +166,14 @@ export default async function createNotification(params) {
     // Fire-and-forget push to the recipient's registered devices. Only runs for
     // genuinely new notifications (the dedup path returns before this), so
     // coalesced events don't re-buzz. Never blocks or breaks the write.
+    // Written in the recipient's language (prefs.lang; English when unset or
+    // not enabled). The actor's name is the title, so a body that starts
+    // with it drops it.
+    const text = pushText({ key, vars, summary, lang: resolveLanguage(recipient?.prefs?.lang) });
     const pushBody =
-      actorName && summary.startsWith(`${actorName} `)
-        ? summary.slice(actorName.length + 1)
-        : summary;
+      actorName && text.startsWith(`${actorName} `)
+        ? text.slice(actorName.length + 1)
+        : text;
     sendPush(recipientId, {
       title: actorName || "Kowloon",
       body: pushBody,
@@ -190,22 +199,31 @@ export default async function createNotification(params) {
   }
 }
 
-/**
- * Generate summary text for notification
- */
-// English summary + its phrasebook key (notif.text.<key>). Keep the English
-// here and in client/src/locales/en/notif.json in step.
-function generateSummary(type, actorName, objectType) {
-  const english = {
-    reply: `${actorName} replied to your post`,
-    react: `${actorName} reacted to your post`,
-    follow: `${actorName} followed you`,
-    new_post: `${actorName} posted`,
-    join_request: `${actorName} requested to join your group`,
-    join_approved: `Your request to join the group was approved`,
-  };
-  if (english[type]) return { summary: english[type], key: `notif.text.${type}` };
-  return { summary: `${actorName} performed an action`, key: "notif.text.other" };
+// Phrasebook key for a notification type's standard message
+// (client/src/locales/en/notif.json, notif.text.*).
+const TYPE_KEYS = new Set(["reply", "react", "follow", "new_post", "join_request", "join_approved"]);
+function defaultKey(type) {
+  return TYPE_KEYS.has(type) ? `notif.text.${type}` : "notif.text.other";
+}
+
+// The notification's text in `lang`, plain (no <actor> markup). English is
+// the stored summary itself.
+export function pushText({ key, vars, summary, lang }) {
+  if (!key || lang === DEFAULT_LANGUAGE) return summary;
+  let v = vars;
+  // Content-warning notices carry the warning as English text plus its
+  // category keys; name the categories in the reader's language (same as
+  // the apps' notificationMessage in @kowloon/client).
+  if (Array.isArray(vars?.categories) && vars.categories.length) {
+    const cats = vars.categories
+      .map((c) => {
+        const label = t(lang, `cw.categories.${c}`);
+        return label === `cw.categories.${c}` ? c : label;
+      })
+      .join(", ");
+    v = { ...vars, warning: vars.note ? `${cats}: ${vars.note}` : cats };
+  }
+  return plain(t(lang, key, v));
 }
 
 /**

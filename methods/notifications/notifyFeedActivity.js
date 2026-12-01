@@ -83,7 +83,6 @@ export async function notifyFeedFanOut(pairs) {
         recipientId: userId,
         actorId,
         actor: actorCache.get(actorId),
-        summary: "Your feeds have new posts",
         key: "notif.text.feedsNew",
         groupKey: "feed",
         cooldownMs: COOLDOWN_MS,
@@ -135,7 +134,6 @@ export default async function notifyFeedActivity(post) {
             actor,
             objectId: g.id,
             objectType: "Group",
-            summary: `There are new posts in "${g.name}"`,
             key: "notif.text.groupNew",
             vars: { group: g.name },
             groupKey: `group_posts:${g.id}`,
@@ -179,7 +177,6 @@ export default async function notifyFeedActivity(post) {
         actorId: authorId,
         actor,
         // No objectId → generic "your feeds have new posts"; opens the feed.
-        summary: "Your feeds have new posts",
         key: "notif.text.feedsNew",
         groupKey: "feed",
         cooldownMs: COOLDOWN_MS,

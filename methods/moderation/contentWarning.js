@@ -68,11 +68,6 @@ export async function notifyAuthorOfWarning({ result, staffId, targetId, href })
   const domain = String(getSetting("domain") || "").toLowerCase();
   if (!String(result.actorId).toLowerCase().endsWith(`@${domain}`)) return;
   const what = result.objectType === "Reply" ? "reply" : "post";
-  const summary = result.contentWarning
-    ? `A moderator added a content warning to your ${what} (${contentWarningText({ contentWarning: result.contentWarning }).replace(/^Content warning: /, "")}).`
-    : result.sensitive
-      ? `A moderator marked the photos in your ${what} as sensitive.`
-      : `A moderator removed the content warning from your ${what}.`;
   const cwText = result.contentWarning
     ? contentWarningText({ contentWarning: result.contentWarning }).replace(/^Content warning: /, "")
     : "";
@@ -87,7 +82,6 @@ export async function notifyAuthorOfWarning({ result, staffId, targetId, href })
     actorId: staffId,
     objectId: targetId,
     objectType: result.objectType,
-    summary,
     key,
     // categories: the warning's category keys, so the app can name them in
     // the reader's language; warning: the English text as a fallback.
