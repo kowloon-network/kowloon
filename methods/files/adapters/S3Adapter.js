@@ -74,7 +74,15 @@ export default class S3Adapter extends StorageAdapter {
       if (status !== 404 && err?.name !== 'NotFound' && err?.name !== 'NoSuchBucket') throw err;
     }
     try {
-      await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }));
+      // Real AWS outside us-east-1 must be told the region again, or it
+      // refuses. Other providers (custom endpoint) don't take this.
+      const region = await this.client.config.region();
+      const endpointSet = !!this.client.config.isCustomEndpoint;
+      const params = { Bucket: this.bucket };
+      if (!endpointSet && region && region !== 'us-east-1') {
+        params.CreateBucketConfiguration = { LocationConstraint: region };
+      }
+      await this.client.send(new CreateBucketCommand(params));
       return true;
     } catch (err) {
       // Another process (a worker starting at the same time) got there first.

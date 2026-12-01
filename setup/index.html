@@ -330,6 +330,56 @@
     .smtp-test-result.show { display: block; }
     .smtp-test-result.ok  { color: var(--green); }
     .smtp-test-result.err { color: var(--red); }
+
+    /* ── Own database / storage choices ── */
+    .choice {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.6rem;
+      font-weight: normal;
+      cursor: pointer;
+      font-size: 0.85rem;
+      letter-spacing: 0;
+      margin-bottom: 0.45rem;
+    }
+    .choice input { width: auto; height: auto; margin: 0.25rem 0 0; accent-color: var(--navy); }
+    .own-fields {
+      margin: 0.75rem 0 0 1.4rem;
+      padding-left: 0.9rem;
+      border-left: 2px solid var(--cream3);
+    }
+    .own-fields[hidden] { display: none; }
+    .own-fields .field { margin-bottom: 0.9rem; }
+
+    /* ── Ending notes ── */
+    .status-note {
+      background: var(--cream2);
+      border-left: 3px solid var(--blue);
+      padding: 0.75rem 1rem;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin-top: 1.25rem;
+    }
+    .status-note.problem { border-left-color: var(--red); background: oklch(97% 0.02 25deg); }
+    .status-note:empty { display: none; }
+    .done-title.neutral { color: var(--navy); }
+    .btn-secondary {
+      display: inline-block;
+      height: 40px;
+      padding: 0 1.1rem;
+      margin-left: 0.75rem;
+      background: none;
+      color: var(--navy);
+      border: 1px solid var(--navy);
+      font-family: var(--font-ui);
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      vertical-align: middle;
+    }
+    .btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
   </style>
 </head>
 <body>
@@ -443,6 +493,78 @@
         <div class="smtp-test-result" id="smtp-test-result"></div>
 
         <hr class="divider" style="margin-top:1.5rem" />
+        <div class="section-label" style="margin-top:0">Database</div>
+        <p class="hint" style="margin-bottom:0.85rem">Kowloon keeps posts, accounts and settings in MongoDB. The built-in one runs alongside Kowloon on this machine. Either way, you can make backups of the database and files from the admin panel.</p>
+        <label class="choice">
+          <input type="radio" name="dbMode" value="builtin" checked />
+          <span>Built-in (recommended)</span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="dbMode" value="own" />
+          <span>My own MongoDB</span>
+        </label>
+        <div class="own-fields" id="db-fields" hidden>
+          <div class="field">
+            <label for="mongoUri">Connection string</label>
+            <input type="text" id="mongoUri" name="mongoUri" autocomplete="off" spellcheck="false"
+                   placeholder="mongodb+srv://user:password@cluster.example.net/kowloon" />
+            <p class="hint">Starts with mongodb:// or mongodb+srv://. If it doesn't name a database, Kowloon uses one called <code>kowloon</code>. Use an empty database, and a user with read and write access to it. Special characters in the password must be URL-encoded (@ as %40).</p>
+          </div>
+          <button type="button" class="btn-smtp-test" id="mongo-test-btn" style="margin-top:0">Test connection</button>
+          <div class="smtp-test-result" id="mongo-test-result"></div>
+        </div>
+
+        <hr class="divider" style="margin-top:1.5rem" />
+        <div class="section-label" style="margin-top:0">File Storage</div>
+        <p class="hint" style="margin-bottom:0.85rem">Where uploaded photos and files are kept. Files are always private and are served through Kowloon, so storage never needs to be public.</p>
+        <label class="choice">
+          <input type="radio" name="storageMode" value="builtin" checked />
+          <span>Built-in (recommended)</span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="storageMode" value="own" />
+          <span>My own S3-compatible storage</span>
+        </label>
+        <div class="own-fields" id="storage-fields" hidden>
+          <div class="field">
+            <label for="s3Endpoint">Endpoint URL</label>
+            <input type="url" id="s3Endpoint" name="s3Endpoint" autocomplete="off" spellcheck="false"
+                   placeholder="https://&lt;account&gt;.r2.cloudflarestorage.com" />
+            <p class="hint">Leave blank for Amazon S3. For anything else (Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO...) paste the S3 endpoint from your provider.</p>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="s3Bucket">Bucket</label>
+              <input type="text" id="s3Bucket" name="s3Bucket" autocomplete="off" spellcheck="false" placeholder="my-kowloon-files" />
+            </div>
+            <div class="field" style="max-width:140px">
+              <label for="s3Region">Region</label>
+              <input type="text" id="s3Region" name="s3Region" value="us-east-1" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+          <p class="hint" style="margin:-0.5rem 0 0.9rem">The bucket must be private (no public access). If it doesn't exist yet, Kowloon will try to create it. Region: Cloudflare R2 uses <code>auto</code>.</p>
+          <div class="field-row">
+            <div class="field">
+              <label for="s3AccessKey">Access key</label>
+              <input type="text" id="s3AccessKey" name="s3AccessKey" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label for="s3SecretKey">Secret key</label>
+              <input type="password" id="s3SecretKey" name="s3SecretKey" autocomplete="off" />
+            </div>
+          </div>
+          <div class="field" style="margin-top:0.9rem">
+            <label class="choice" style="margin-bottom:0">
+              <input type="checkbox" id="s3PathStyle" name="s3PathStyle" />
+              <span>Use path-style addressing</span>
+            </label>
+            <p class="hint">Needed for MinIO, Ceph, Garage and other self-hosted storage. Most hosted providers don't need it.</p>
+          </div>
+          <button type="button" class="btn-smtp-test" id="s3-test-btn" style="margin-top:0">Test connection</button>
+          <div class="smtp-test-result" id="s3-test-result"></div>
+        </div>
+
+        <hr class="divider" style="margin-top:1.5rem" />
         <div class="section-label" style="margin-top:0">Reverse Proxy &amp; SSL</div>
         <p class="hint" style="margin-bottom:1rem">By default Kowloon uses Caddy for automatic HTTPS (recommended). Enable this only if you are running your own reverse proxy such as Nginx, Traefik, or Cloudflare Tunnel.</p>
         <div class="field">
@@ -481,48 +603,44 @@
   </div>
 
   <!-- ── Progress view ───────────────────────────────────────────────────────── -->
+  <!-- The wizard closes as soon as the config is written; install.sh then
+       downloads and starts Kowloon in the terminal. This page can't see that,
+       so it says so, and only reports success once the server itself answers. -->
   <div id="view-progress">
-    <h2 class="progress-title">Starting Up</h2>
-    <p class="progress-subtitle">Sit tight — this usually takes under a minute.</p>
+    <h2 class="progress-title">Installing</h2>
+    <p class="progress-subtitle">Follow along in the terminal where you ran the installer: it shows each step, and any error. This page checks every few seconds whether your server has started answering.</p>
     <div class="card">
       <ul class="steps" id="steps-list">
-        <li class="step" data-step="config">
-          <span class="step-icon">&#9675;</span>
-          <span class="step-label">Writing configuration files</span>
+        <li class="step done" data-step="config">
+          <span class="step-icon">&#10003;</span>
+          <span class="step-label">Configuration saved</span>
         </li>
-        <li class="step" data-step="pull">
-          <span class="step-icon">&#9675;</span>
-          <span class="step-label">Pulling Docker images</span>
+        <li class="step pending" data-step="start">
+          <span class="step-icon">&#8230;</span>
+          <span class="step-label" id="start-label">Downloading and starting Kowloon (shown in the terminal)</span>
         </li>
-        <li class="step" data-step="mongo">
-          <span class="step-icon">&#9675;</span>
-          <span class="step-label">Starting database</span>
-        </li>
-        <li class="step" data-step="app">
-          <span class="step-icon">&#9675;</span>
-          <span class="step-label">Starting Kowloon</span>
-        </li>
-        <li class="step" data-step="tls">
-          <span class="step-icon">&#9675;</span>
-          <span class="step-label">Obtaining TLS certificate</span>
+        <li class="step running" data-step="answer">
+          <span class="step-icon"><span class="spinner"></span></span>
+          <span class="step-label" id="answer-label">Waiting for your server to answer</span>
         </li>
       </ul>
+      <p class="hint" id="poll-status" style="margin-top:0.75rem"></p>
+      <div class="status-note" id="progress-note"></div>
     </div>
   </div>
 
-  <!-- ── Done view ────────────────────────────────────────────────────────────── -->
+  <!-- ── End view (live, or honest "go and look") ─────────────────────────────── -->
   <div id="view-done">
-    <p class="done-title">You're Live.</p>
-    <p class="done-body">
-      Your Kowloon server is running at<br />
-      <span class="domain-link" id="done-domain-text"></span><br /><br />
-      Log in with the username and password you just set. You can manage your server
-      from the admin panel at <strong id="done-admin-path"></strong>.
-    </p>
-    <a href="#" class="btn-visit" id="done-link">Open Your Server &rarr;</a>
-    <p class="hint" style="margin-top:1.5rem">
+    <p class="done-title" id="done-title">You're Live.</p>
+    <div class="done-body" id="done-body"></div>
+    <div>
+      <a href="#" class="btn-visit" id="done-link" target="_blank" rel="noopener">Open Your Server &rarr;</a>
+      <button type="button" class="btn-secondary" id="check-again" hidden>Check again</button>
+    </div>
+    <div class="status-note" id="done-note"></div>
+    <p class="hint" id="done-hint" style="margin-top:1.5rem">
       Your configuration is saved in <code>docker-compose.yml</code> and <code>.env</code>
-      in the same directory you ran the installer from.
+      in the install directory (<code>~/kowloon</code> unless you chose another).
       To stop Kowloon: <code>docker compose down</code>
     </p>
   </div>
@@ -689,27 +807,12 @@
         return;
       }
 
-      // Config written — show progress and begin polling
-      const domain    = data.domain;
-      const selfSsl   = data.selfManagedSsl;
-      const listenPort = data.appPort || 3000;
-      if (data.coHost) {
-        // Co-host: the shared Caddy on the other stack isn't wired to this domain
-        // yet, so there's nothing to poll. Relabel the TLS step and hand off to
-        // the wiring guide.
-        const tlsStep = document.querySelector('[data-step="tls"] .step-label');
-        if (tlsStep) tlsStep.textContent = "TLS via the existing server's Caddy (see COHOST-SETUP.md)";
-      } else if (data.local) {
-        const tlsStep = document.querySelector('[data-step="tls"] .step-label');
-        if (tlsStep) tlsStep.textContent = "Creating a local certificate";
-      } else if (selfSsl) {
-        // Relabel the TLS step for self-managed mode
-        const tlsStep = document.querySelector('[data-step="tls"] .step-label');
-        if (tlsStep) tlsStep.textContent = "TLS managed by your reverse proxy";
-      }
+      // Config written. From here on the wizard can't see the install: the
+      // installer has moved on in the terminal. Only the server answering its
+      // /health check counts as success.
       viewForm.style.display = "none";
       viewProg.style.display = "block";
-      runProgressSteps(domain, selfSsl, listenPort, !!data.coHost, !!data.local);
+      watchInstall(data);
 
     } catch (err) {
       showErrors(["Could not reach the installer server. Please refresh and try again."]);
@@ -718,117 +821,232 @@
     }
   });
 
-  // ── Progress simulation + polling ───────────────────────────────────────
-  // install.sh has already exited the setup container by the time docker compose
-  // is running. We can't poll the new server until it's up. The steps below are
-  // timed estimates — the final step polls the /health endpoint.
-  async function runProgressSteps(domain, selfSsl, listenPort, coHost, local) {
-    await step("config", 400);
-    await step("pull",   12000);  // docker pull can take a while
-    await step("mongo",  5000);
-    await step("app",    4000);
-    if (coHost) {
-      // Co-host: nothing to poll — the shared Caddy isn't fronting this domain
-      // until the operator finishes the one-time wiring on the other stack.
-      setStep("tls", "done");
+  // ── Own database / storage ───────────────────────────────────────────────
+  function syncOwn() {
+    const ownDb = form.querySelector('input[name="dbMode"]:checked')?.value === "own";
+    const ownSt = form.querySelector('input[name="storageMode"]:checked')?.value === "own";
+    document.getElementById("db-fields").hidden = !ownDb;
+    document.getElementById("storage-fields").hidden = !ownSt;
+  }
+  form.querySelectorAll('input[name="dbMode"], input[name="storageMode"]').forEach((el) =>
+    el.addEventListener("change", syncOwn));
+  syncOwn();
+
+  async function runTest(btnId, resultId, url, body, idleLabel) {
+    const btn = document.getElementById(btnId);
+    const result = document.getElementById(resultId);
+    btn.disabled = true;
+    btn.textContent = "Testing…";
+    result.className = "smtp-test-result";
+    result.textContent = "";
+    try {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      result.className = "smtp-test-result show " + (d.ok ? "ok" : "err");
+      result.textContent = d.ok ? "✓ " + (d.message || "Connected.") : (d.error || "Test failed.");
+    } catch {
+      result.className = "smtp-test-result show err";
+      result.textContent = "Could not reach the installer server.";
+    }
+    btn.disabled = false;
+    btn.textContent = idleLabel;
+  }
+
+  document.getElementById("mongo-test-btn").addEventListener("click", () =>
+    runTest("mongo-test-btn", "mongo-test-result", "/test-mongo",
+      { mongoUri: document.getElementById("mongoUri").value }, "Test connection"));
+
+  document.getElementById("s3-test-btn").addEventListener("click", () =>
+    runTest("s3-test-btn", "s3-test-result", "/test-s3", {
+      s3Endpoint:  document.getElementById("s3Endpoint").value,
+      s3Region:    document.getElementById("s3Region").value,
+      s3Bucket:    document.getElementById("s3Bucket").value,
+      s3AccessKey: document.getElementById("s3AccessKey").value,
+      s3SecretKey: document.getElementById("s3SecretKey").value,
+      s3PathStyle: document.getElementById("s3PathStyle").checked ? "on" : "",
+    }, "Test connection"));
+
+  // ── Watching the install ─────────────────────────────────────────────────
+  // install.sh downloads images (minutes on a slow line), starts the stack,
+  // and Caddy fetches a certificate. Give it a generous window.
+  const WATCH_MS = 8 * 60_000;
+  const POLL_MS = 4000;
+  const TERMINAL_MSG =
+    "Check the terminal where you ran the installer -- it shows whether the install finished, and any error.";
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // One look at a health URL. "up" = answered 200 (ok, or degraded while a
+  // worker starts); "problem" = Kowloon answered but its database or storage
+  // isn't reachable (503 with a reason); "none" = no answer we can read
+  // (not started, DNS, firewall, or an untrusted certificate).
+  async function probe(url) {
+    try {
+      const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && (d.status === "ok" || d.status === "degraded" || d.ok)) return { kind: "up", url, data: d };
+      if (d && d.status === "error") return { kind: "problem", url, data: d };
+      return { kind: "none", url };
+    } catch {
+      return { kind: "none", url };
+    }
+  }
+
+  async function probeAll(urls) {
+    const results = await Promise.all(urls.map(probe));
+    return results.find((r) => r.kind === "up") || results.find((r) => r.kind === "problem") || results[0];
+  }
+
+  function watchInstall(info) {
+    const domain = info.domain;
+    const local = !!info.local;
+    const selfSsl = !!info.selfManagedSsl;
+    const port = info.appPort || 3000;
+    const httpsUrl = `https://${domain}`;
+    const directUrl = `http://${domain}:${port}`;
+    // Self-managed SSL: their proxy may not be set up yet, so also try the
+    // app's own port directly. Everyone else: Caddy on https.
+    const healthUrls = selfSsl ? [`${httpsUrl}/health`, `${directUrl}/health`] : [`${httpsUrl}/health`];
+
+    const parts = [];
+    parts.push(info.ownDb ? "your database" : "the built-in database");
+    parts.push(info.ownStorage ? "your file storage" : "the built-in file storage");
+    document.getElementById("start-label").textContent =
+      `Downloading and starting Kowloon with ${parts.join(" and ")} (shown in the terminal)`;
+    document.getElementById("answer-label").textContent = `Waiting for ${httpsUrl} to answer`;
+
+    const note = document.getElementById("progress-note");
+    if (info.coHost) {
+      // Nothing to poll: no proxy fronts this domain until the operator wires
+      // the other stack's Caddy to it.
+      return showEnding({ kind: "cohost", domain, httpsUrl });
+    }
+    if (local) {
+      note.innerHTML =
+        `This is a local install, so your browser can only check it once it trusts the server's own certificate. ` +
+        `When the terminal says the install has finished: ${hostsLine(domain)} then open ` +
+        `<a href="${httpsUrl}" target="_blank" rel="noopener">${esc(httpsUrl)}</a> and accept the certificate warning. ` +
+        `This page will notice once you have.`;
     } else if (selfSsl) {
-      // Self-managed SSL: can't poll HTTPS — just wait a moment then mark ready.
-      // The user's reverse proxy may not be configured yet; show port instead.
-      await waitForHealthHttp(domain, listenPort);
-      setStep("tls", "done");
-    } else {
-      await waitForHealth(domain);
-      await step("tls",  2000);
+      note.innerHTML =
+        `You're running your own proxy, so this page checks both <strong>${esc(httpsUrl)}</strong> and ` +
+        `<strong>${esc(directUrl)}</strong> (Kowloon's own port, if your firewall allows it).`;
     }
-    showDone(domain, selfSsl, listenPort, coHost, local);
+
+    const started = Date.now();
+    const status = document.getElementById("poll-status");
+    let last = { kind: "none" };
+    (async function loop() {
+      while (Date.now() - started < WATCH_MS) {
+        last = await probeAll(healthUrls);
+        if (last.kind === "up") return showEnding({ kind: "live", domain, httpsUrl, directUrl, selfSsl, local, port, result: last });
+        const secs = Math.round((Date.now() - started) / 1000);
+        const elapsed = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+        status.textContent = last.kind === "problem"
+          ? `${elapsed} -- Kowloon is running but reports a problem: ${last.data.message || "database or storage unreachable"}. It may clear on its own as things start; if not, see the terminal.`
+          : `${elapsed} -- no answer yet. Downloading Kowloon can take a few minutes.`;
+        await wait(POLL_MS);
+      }
+      showEnding({ kind: local ? "local" : "unknown", domain, httpsUrl, directUrl, selfSsl, local, port, result: last, healthUrls });
+    })();
   }
 
-  async function step(name, delay) {
-    setStep(name, "running");
-    await wait(delay);
-    setStep(name, "done");
+  function hostsLine(domain) {
+    return `on each computer you'll use it from, point <strong>${esc(domain)}</strong> at this machine by adding ` +
+      `this line to its hosts file (<code>/etc/hosts</code> on Mac and Linux): <code>${esc(location.hostname)} ${esc(domain)}</code>,`;
   }
 
-  async function waitForHealth(domain) {
-    setStep("app", "running");
-    const url = `https://${domain}/health`;
-    // Poll for up to 40 s. The animated steps above already account for ~21 s of
-    // startup time, so the app is usually reachable by the time we get here.
-    // If it's still not up after 40 s (slow TLS cert, etc.) we mark done anyway
-    // and let the user open the server manually once the terminal confirms success.
-    const deadline = Date.now() + 40_000;
-    while (Date.now() < deadline) {
-      try {
-        const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (r.ok) {
-          const d = await r.json().catch(() => ({}));
-          if (d.ok || d.status === "ok") { setStep("app", "done"); return; }
-        }
-      } catch { /* not ready yet */ }
-      await wait(3000);
-    }
-    // Timed out — mark done anyway
-    setStep("app", "done");
-  }
-
-  async function waitForHealthHttp(domain, port) {
-    setStep("app", "running");
-    const url = `http://${domain}:${port}/health`;
-    const deadline = Date.now() + 40_000;
-    while (Date.now() < deadline) {
-      try {
-        const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (r.ok) {
-          const d = await r.json().catch(() => ({}));
-          if (d.ok || d.status === "ok") { setStep("app", "done"); return; }
-        }
-      } catch { /* not ready yet */ }
-      await wait(3000);
-    }
-    setStep("app", "done");
-  }
-
-  function setStep(name, status) {
-    const el = document.querySelector(`[data-step="${name}"]`);
-    if (!el) return;
-    el.className = `step ${status}`;
-    const icon = el.querySelector(".step-icon");
-    if (status === "running") icon.innerHTML = '<span class="spinner"></span>';
-    else if (status === "done")   icon.textContent = "✓";
-    else if (status === "failed") icon.textContent = "✗";
-    else icon.innerHTML = "&#9675;";
-  }
-
-  function showDone(domain, selfSsl, listenPort, coHost, local) {
+  function showEnding(e) {
     viewProg.style.display = "none";
     viewDone.style.display = "block";
-    const url = selfSsl ? `http://${domain}:${listenPort}` : `https://${domain}`;
-    document.getElementById("done-domain-text").textContent = url;
-    document.getElementById("done-admin-path").textContent  = `${url}/admin`;
-    document.getElementById("done-link").href = url;
-    if (local) {
-      const hint = document.querySelector("#view-done .hint");
-      const ip = location.hostname;
-      if (hint) hint.innerHTML =
-        `This is a local install. On each computer you'll use it from, point ` +
-        `<strong>${domain}</strong> at this machine by adding this line to its hosts file ` +
-        `(<code>/etc/hosts</code> on Mac and Linux):<br><code>${ip} ${domain}</code><br>` +
-        `Your browser will warn about the certificate the first time, because this server ` +
-        `signed it itself. That's expected on a local install.`;
-    } else if (coHost) {
-      const hint = document.querySelector("#view-done .hint");
-      if (hint) hint.innerHTML =
-        `One step left. This server is running but no proxy is fronting it yet. ` +
-        `Open <code>COHOST-SETUP.md</code> in the install directory and follow it to ` +
-        `wire the existing server's Caddy to <strong>${domain}</strong> — then it will ` +
-        `come up at <strong>https://${domain}</strong> with automatic TLS.`;
-    } else if (selfSsl) {
-      const hint = document.querySelector("#view-done .hint");
-      if (hint) hint.innerHTML =
-        `Kowloon is running on port <strong>${listenPort}</strong>. ` +
-        `Configure your reverse proxy to forward HTTPS traffic to <code>localhost:${listenPort}</code> ` +
-        `and then open your server at <strong>https://${domain}</strong>.`;
+    const title = document.getElementById("done-title");
+    const body = document.getElementById("done-body");
+    const link = document.getElementById("done-link");
+    const note = document.getElementById("done-note");
+    const again = document.getElementById("check-again");
+    note.className = "status-note";
+    note.innerHTML = "";
+    again.hidden = true;
+    title.className = "done-title";
+
+    if (e.kind === "live") {
+      const url = e.result.url.replace(/\/health$/, "");
+      title.textContent = "You're Live.";
+      body.innerHTML =
+        `Your Kowloon server answered at<br /><span class="domain-link">${esc(url)}</span><br /><br />` +
+        `Log in with the username and password you just set. You can manage your server ` +
+        `from the admin panel at <strong>${esc(url)}/admin</strong>.`;
+      link.href = url;
+      link.textContent = "Open Your Server →";
+      if (e.result.data?.status === "degraded") {
+        note.innerHTML = `Still settling in: ${esc(e.result.data.message || "a background worker hasn't started yet")}. ` +
+          `This usually clears within a minute; the admin panel shows the current state.`;
+      }
+      if (e.selfSsl && !url.startsWith("https://")) {
+        note.innerHTML += (note.innerHTML ? "<br /><br />" : "") +
+          `Kowloon is answering on port <strong>${e.port}</strong>. Point your reverse proxy at ` +
+          `<code>localhost:${e.port}</code>, then use <strong>${esc(e.httpsUrl)}</strong>.`;
+      }
+      if (e.local) {
+        note.innerHTML += (note.innerHTML ? "<br /><br />" : "") +
+          `This is a local install: ${hostsLine(e.domain)} and expect a certificate warning the first time on each.`;
+      }
+      return;
     }
+
+    title.className = "done-title neutral";
+    link.href = e.httpsUrl;
+    link.textContent = "Try " + e.httpsUrl.replace(/^https:\/\//, "") + " →";
+
+    if (e.kind === "cohost") {
+      title.textContent = "One Step Left.";
+      body.innerHTML =
+        `The installer is now downloading and starting Kowloon in the terminal. ${TERMINAL_MSG}<br /><br />` +
+        `This server shares another Kowloon server's proxy, so nothing answers at ` +
+        `<strong>${esc(e.httpsUrl)}</strong> until you've wired it up: open <code>COHOST-SETUP.md</code> ` +
+        `in the install directory and follow it. Then the address comes up with automatic HTTPS.`;
+      return;
+    }
+
+    if (e.kind === "local") {
+      title.textContent = "Almost There.";
+      body.innerHTML =
+        `Your browser can't check a local server until it trusts the server's own certificate, ` +
+        `so this page can't tell whether it's running. ${TERMINAL_MSG}<br /><br />` +
+        `If it finished: ${hostsLine(e.domain)} then open <span class="domain-link">${esc(e.httpsUrl)}</span> ` +
+        `and accept the certificate warning (expected on a local install). Then press Check again here, or just log in there.`;
+    } else {
+      title.textContent = e.result?.kind === "problem" ? "Needs Attention." : "Not Answering Yet.";
+      body.innerHTML =
+        `${TERMINAL_MSG}<br /><br />Then try <span class="domain-link">${esc(e.httpsUrl)}</span>` +
+        (e.selfSsl ? ` (or <span class="domain-link">${esc(e.directUrl)}</span> until your proxy is set up)` : "") + `.`;
+      if (e.result?.kind === "problem") {
+        note.className = "status-note problem";
+        note.innerHTML = `Kowloon is running, but reported: <strong>${esc(e.result.data.message || "database or storage unreachable")}</strong>. ` +
+          `Check the database and file storage settings in <code>.env</code> in the install directory, then run <code>docker compose up -d</code> there.`;
+      }
+    }
+
+    again.hidden = false;
+    again.onclick = async () => {
+      again.disabled = true;
+      again.textContent = "Checking…";
+      const urls = e.healthUrls || [`${e.httpsUrl}/health`];
+      const r = await probeAll(urls);
+      again.disabled = false;
+      again.textContent = "Check again";
+      if (r.kind === "up") return showEnding({ ...e, kind: "live", result: r });
+      note.className = "status-note" + (r.kind === "problem" ? " problem" : "");
+      note.innerHTML = r.kind === "problem"
+        ? `Kowloon is running, but reported: <strong>${esc(r.data.message || "database or storage unreachable")}</strong>.`
+        : `Still no answer at ${esc(urls.join(" or "))} (checked ${new Date().toLocaleTimeString()}).`;
+    };
   }
 
   function showErrors(errors) {

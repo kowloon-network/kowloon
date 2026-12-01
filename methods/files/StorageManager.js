@@ -12,8 +12,20 @@ function getConfig() {
     accessKeyId: process.env.S3_ACCESS_KEY,
     secretAccessKey: process.env.S3_SECRET_KEY,
     publicUrl: process.env.S3_PUBLIC_URL,
-    forcePathStyle: !!process.env.S3_ENDPOINT, // required for MinIO
+    // Path-style URLs (endpoint/bucket/key) are needed by MinIO, Ceph, Garage
+    // and the like; hosted providers mostly want virtual-hosted style.
+    // S3_FORCE_PATH_STYLE=true/false decides; unset keeps the old rule
+    // (path-style whenever a custom endpoint is set), so existing installs
+    // behave exactly as before.
+    forcePathStyle: parseBool(process.env.S3_FORCE_PATH_STYLE) ?? !!process.env.S3_ENDPOINT,
   };
+}
+
+function parseBool(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(s)) return true;
+  if (['false', '0', 'no', 'off'].includes(s)) return false;
+  return undefined;
 }
 
 let bucketReady = false;

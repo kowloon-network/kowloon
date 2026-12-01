@@ -8,7 +8,9 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.758.0",
     "express": "^4.22.3",
+    "mongodb": "^6.21.0",
     "nodemailer": "^10.3.1"
   }
 }

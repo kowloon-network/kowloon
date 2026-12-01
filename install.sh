@@ -240,22 +240,31 @@ fi
 CURL_RESOLVE=()
 [[ -n "$LOCAL_MODE" ]] && CURL_RESOLVE=(--resolve "${DOMAIN}:443:127.0.0.1")
 
+HEALTH_URL="https://${DOMAIN}/health"
+# Self-managed SSL: no bundled Caddy, the app publishes a port of its own
+# ("<port>:3000"). The admin's proxy may not be set up yet, so ask the app
+# directly on this machine.
+SELF_PORT=$(grep -oE '^ *- "[0-9]+:3000"' "$INSTALL_DIR/docker-compose.yml" 2>/dev/null | grep -oE '[0-9]+' | head -1 || true)
+if [[ -n "$SELF_PORT" ]]; then
+  HEALTH_URL="http://127.0.0.1:${SELF_PORT}/health"
+  CURL_RESOLVE=()
+fi
+
 info "Waiting for Kowloon to become available..."
 
 MAX_WAIT=120
 WAITED=0
-HEALTH_URL="https://${DOMAIN}/health"
+HEALTHY=""
 
 while true; do
   # 200 = up ("ok", or "degraded" while a worker is still starting);
   # 503 = database or storage not reachable yet. No python needed.
   CODE=$(curl -sk "${CURL_RESOLVE[@]}" -o /dev/null -w "%{http_code}" --max-time 5 "$HEALTH_URL" 2>/dev/null || true)
   if [[ "$CODE" == "200" ]]; then
+    HEALTHY=1
     break
   fi
   if [[ $WAITED -ge $MAX_WAIT ]]; then
-    warn "Kowloon is not responding at $HEALTH_URL after ${MAX_WAIT}s."
-    warn "It may still be starting. Check status with: docker compose logs -f"
     break
   fi
   sleep 5
@@ -264,13 +273,43 @@ while true; do
 done
 echo ""
 
-# ── Done ──────────────────────────────────────────────────────────────────────
+# ── Done (or not) ─────────────────────────────────────────────────────────────
+# The browser page sends people here to find out how it went, so say plainly
+# whether the server answered, and if not, show what we can.
 echo ""
-echo -e "${GREEN}${BOLD}============================================================${RESET}"
-echo -e "${GREEN}${BOLD}  Kowloon is installed!${RESET}"
-echo -e "${GREEN}${BOLD}============================================================${RESET}"
+if [[ -n "$HEALTHY" ]]; then
+  echo -e "${GREEN}${BOLD}============================================================${RESET}"
+  echo -e "${GREEN}${BOLD}  Kowloon is installed!${RESET}"
+  echo -e "${GREEN}${BOLD}============================================================${RESET}"
+else
+  echo -e "${YELLOW}${BOLD}============================================================${RESET}"
+  echo -e "${YELLOW}${BOLD}  Kowloon started, but isn't answering yet${RESET}"
+  echo -e "${YELLOW}${BOLD}============================================================${RESET}"
+  echo ""
+  echo "  No answer from $HEALTH_URL after ${MAX_WAIT}s (last HTTP status: ${CODE:-none})."
+  if [[ "$CODE" == "503" ]]; then
+    echo "  Kowloon is running but can't reach its database or file storage:"
+    curl -sk "${CURL_RESOLVE[@]}" --max-time 5 "$HEALTH_URL" 2>/dev/null | sed 's/^/    /' || true
+    echo ""
+    echo "  Check MONGO_URI and the S3_ settings in $INSTALL_DIR/.env, then run:"
+    echo "    cd $INSTALL_DIR && docker compose up -d"
+  else
+    echo "  It may still be starting (a first certificate can take a minute or two)."
+  fi
+  echo ""
+  echo "  Containers:"
+  docker compose ps --format '    {{.Service}}: {{.Status}}' 2>/dev/null || docker compose ps
+  echo ""
+  echo "  Recent app log:"
+  docker compose logs --tail 15 "$(docker compose config --services 2>/dev/null | grep -E '^app(-|$)' | head -1)" 2>/dev/null | sed 's/^/    /' || true
+  echo ""
+  echo "  Follow the logs with: cd $INSTALL_DIR && docker compose logs -f"
+fi
 echo ""
 echo -e "  Your server: ${BOLD}https://${DOMAIN}${RESET}"
+if [[ -n "$SELF_PORT" ]]; then
+  echo "  (You manage SSL: point your reverse proxy at localhost:${SELF_PORT}.)"
+fi
 echo ""
 if [[ -n "$LOCAL_MODE" ]]; then
   echo "  This is a local install. On each computer you'll use it from, add this"
