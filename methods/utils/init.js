@@ -176,6 +176,21 @@ export default async function init(Kowloon, ctx = {}) {
     console.error("Block list setup failed:", e.message);
   }
 
+  // prefs.lang "" means Automatic (follow the device). It used to default to
+  // "en", which would pin everyone to English once a second language is
+  // switched on. While English is the only enabled language nobody can have
+  // picked it (the picker is hidden), so every stored "en" is that old
+  // default: clear it. Stops by itself once another language is enabled.
+  try {
+    const { enabledLanguages } = await import("#methods/i18n/index.js");
+    if (enabledLanguages().length === 1) {
+      const r = await User.updateMany({ "prefs.lang": "en" }, { $set: { "prefs.lang": "" } });
+      if (r.modifiedCount) console.log(`prefs.lang: ${r.modifiedCount} account(s) set to Automatic`);
+    }
+  } catch (e) {
+    console.error("prefs.lang reset failed:", e.message);
+  }
+
   // 3) Create the first admin from the installer's credentials -- only on a
   // brand-new server with no accounts at all. Checking for the username
   // alone brought a deleted admin back on the next restart, with the

@@ -67,7 +67,11 @@ const UserSchemaDef = {
     // slugs (discover | feed | search | circles | groups | notifications) plus
     // "admin" for server admins. String so new screens can be added later.
     defaultHomeScreen: { type: String, default: "discover" },
-    lang: { type: String, default: "en" },
+    // Interface language: "" = Automatic (follow the device / browser), else
+    // a code from @kowloon/client locales/languages.json. The server writes
+    // push text and emails in it (methods/i18n). See init.js for the old "en"
+    // default.
+    lang: { type: String, default: "" },
     // No default on purpose: unset means "inherit the server's default theme"
     // (the admin's site branding, or Auto if the admin hasn't set one) —
     // "system" is a real, distinct explicit choice a user can make (the
