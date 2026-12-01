@@ -12,8 +12,11 @@ import { isDefederated } from "#methods/moderation/federationPolicy.js";
 import { getServerSettings } from "#methods/settings/schemaHelpers.js";
 import Kowloon from "#kowloon";
 import logger from "#methods/utils/logger.js";
+import { withDeadline } from "#methods/workers/stallGuard.js";
 
 const POLL_INTERVAL_MS = parseInt(process.env.FEDERATION_PULL_INTERVAL_MS || "60000", 10); // 1 minute
+// Longest we wait on one round before treating it as wedged (see run()).
+const ROUND_STALL_MS = parseInt(process.env.FEDERATION_PULL_STALL_MS || String(10 * 60 * 1000), 10);
 const BATCH_SIZE = parseInt(process.env.FEDERATION_PULL_BATCH_SIZE || "10", 10);
 
 /**
@@ -374,8 +377,12 @@ async function run() {
 
   while (true) {
     try {
-      const itemCount = await processBatch();
-      await processCircleServerPulls();
+      // Bounded wait: one database call that never returns (Mongo went
+      // away mid-query) used to park this loop forever, so pulling stopped
+      // until the container restarted. Past the deadline we log, move on and
+      // try again next round; pulls upsert, so a late finisher is harmless.
+      const itemCount = await withDeadline(processBatch(), ROUND_STALL_MS, "federationPull batch");
+      await withDeadline(processCircleServerPulls(), ROUND_STALL_MS, "federationPull circle-server pulls");
 
       if (itemCount > 0) {
         logger.info(`federationPull: Retrieved ${itemCount} items`);

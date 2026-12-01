@@ -5,6 +5,7 @@ import Outbox from "#schema/Outbox.js";
 import signHttpRequest from "./signHttpRequest.js";
 import log from "#methods/utils/logger.js";
 import { canDeliverTo } from "#methods/moderation/federationPolicy.js";
+import { guardedTick } from "#methods/workers/stallGuard.js";
 
 // Configuration
 const CONFIG = {
@@ -20,6 +21,10 @@ const CONFIG = {
   // its send; if the worker dies before writing the result, the lease expires
   // and the delivery is re-queued. Must comfortably exceed requestTimeoutMs.
   leaseMs: 60000,
+  // A batch still running after this long is treated as wedged (a database
+  // call that will never return) and the worker stops waiting for it.
+  // Generous, so a legitimately slow batch is rarely overlapped.
+  batchStallMs: 5 * 60 * 1000,
 };
 
 /**
@@ -404,34 +409,37 @@ export async function processOutboxBatch() {
 /**
  * Start the outbox worker (polls for due work)
  * @param {number} intervalMs - Polling interval in milliseconds
+ * @param {Object} [opts]
+ * @param {number} [opts.stallMs] - After this long a batch that hasn't
+ *   settled is treated as wedged and a new one may start (see below).
+ * @param {Function} [opts.batch] - The batch to run (tests inject one).
  * @returns {NodeJS.Timeout} The interval handle
  */
-export function startOutboxWorker(intervalMs = 5000) {
+export function startOutboxWorker(intervalMs = 5000, { stallMs = CONFIG.batchStallMs, batch = processOutboxBatch } = {}) {
   log.info("Starting outbox worker", { intervalMs });
 
   // setInterval fires regardless of whether the previous batch finished; a
   // slow batch (up to batchSize x deliveries x 10s) would overlap the next
-  // tick and re-send. Skip ticks while a batch is still running.
-  let running = false;
-  const tick = async (label) => {
-    if (running) return;
-    running = true;
-    try {
-      await processOutboxBatch();
-    } catch (err) {
-      log.error(label, {
+  // tick and re-send. Skip ticks while a batch is still running -- but not
+  // forever: a batch stuck on a database call that never returns (Mongo
+  // went away mid-query) used to leave this worker skipping every tick
+  // until the process was restarted. After stallMs it starts a fresh batch;
+  // atomic claims + leases make the overlap safe (methods/workers/stallGuard.js).
+  const tick = guardedTick(() => batch(), {
+    stallMs,
+    onError: (err) =>
+      log.error("Outbox worker error", {
         error: err.message,
         stack: err.stack,
-      });
-    } finally {
-      running = false;
-    }
-  };
+      }),
+    onStall: (ageMs) =>
+      log.warn("Outbox batch has not finished; starting a new one", { ageMs }),
+  });
 
-  const handle = setInterval(() => tick("Outbox worker error"), intervalMs);
+  const handle = setInterval(() => tick(), intervalMs);
 
   // Process immediately on start
-  tick("Initial outbox worker error");
+  tick();
 
   return handle;
 }
