@@ -264,7 +264,9 @@ DISABLE_INPROCESS_OUTBOX_WORKER=true
 
   # ── Object storage (internal only — files stream through the app) ────────────
   minio:
-    image: minio/minio:latest
+    # Chainguard's build of MinIO: MinIO stopped publishing its own images
+    # (Docker Hub and Quay) in 2026. Same server, settings and data format.
+    image: cgr.dev/chainguard/minio:latest
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -273,27 +275,11 @@ DISABLE_INPROCESS_OUTBOX_WORKER=true
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      # No mc or curl in this image; "is it accepting connections" will do.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000"]
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - internal
-
-  # ── Create the storage bucket once, then exit ────────────────────────────────
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-        mc alias set local http://minio:9000 \${S3_ACCESS_KEY} \${S3_SECRET_KEY} &&
-        mc mb --ignore-existing local/kowloon &&
-        mc anonymous set none local/kowloon &&
-        echo 'MinIO bucket ready (private; served via the app proxy).'
-      "
-    restart: on-failure
     networks:
       - internal
 

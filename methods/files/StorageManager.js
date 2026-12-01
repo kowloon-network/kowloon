@@ -16,15 +16,34 @@ function getConfig() {
   };
 }
 
+let bucketReady = false;
+let bucketCheckedAt = 0;
+const BUCKET_RETRY_MS = 30_000;
+
 export async function getStorageAdapter() {
-  if (adapterInstance) return adapterInstance;
-  adapterInstance = new S3Adapter(getConfig());
-  console.log('[Storage] Using S3 adapter');
+  if (!adapterInstance) {
+    adapterInstance = new S3Adapter(getConfig());
+    console.log('[Storage] Using S3 adapter');
+  }
+  // Make sure the bucket exists (a fresh install has none). Checked once per
+  // process; if storage isn't up yet, tried again at most every 30 s.
+  // Never fatal: the caller's own request reports any real storage error.
+  if (!bucketReady && Date.now() - bucketCheckedAt > BUCKET_RETRY_MS && adapterInstance.ensureBucket) {
+    bucketCheckedAt = Date.now();
+    try {
+      if (await adapterInstance.ensureBucket()) console.log(`[Storage] Created bucket ${adapterInstance.bucket}`);
+      bucketReady = true;
+    } catch (err) {
+      console.error(`[Storage] Could not check/create bucket ${adapterInstance.bucket}: ${err.message}`);
+    }
+  }
   return adapterInstance;
 }
 
 export function resetAdapter() {
   adapterInstance = null;
+  bucketReady = false;
+  bucketCheckedAt = 0;
 }
 
 // Tests only: install a stand-in adapter (e.g. in-memory) where there is no

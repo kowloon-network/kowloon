@@ -8,6 +8,8 @@ import {
   HeadObjectCommand,
   GetObjectCommand,
   ListObjectsV2Command,
+  HeadBucketCommand,
+  CreateBucketCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl as getS3SignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Upload } from '@aws-sdk/lib-storage';
@@ -55,6 +57,29 @@ export default class S3Adapter extends StorageAdapter {
       });
     } else {
       this.presignClient = this.client;
+    }
+  }
+
+  // Create the bucket if it isn't there yet (a fresh install). Used to be a
+  // separate minio/mc container, until MinIO took its images off Docker Hub
+  // (2026-12). Private by default: MinIO and S3 create buckets with no
+  // anonymous access, and files are only ever served through the app.
+  // Returns true if it created the bucket.
+  async ensureBucket() {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      return false;
+    } catch (err) {
+      const status = err?.$metadata?.httpStatusCode;
+      if (status !== 404 && err?.name !== 'NotFound' && err?.name !== 'NoSuchBucket') throw err;
+    }
+    try {
+      await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }));
+      return true;
+    } catch (err) {
+      // Another process (a worker starting at the same time) got there first.
+      if (err?.name === 'BucketAlreadyOwnedByYou' || err?.name === 'BucketAlreadyExists') return false;
+      throw err;
     }
   }
 
