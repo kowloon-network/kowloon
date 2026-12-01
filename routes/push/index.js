@@ -1,14 +1,19 @@
 // routes/push — device push-token registration.
-//   POST /push/register    { token, provider?, platform? }  (auth)
-//   POST /push/unregister  { token }                         (auth)
+//   POST /push/register    { token, provider?, platform?, lang? }  (auth)
+//   POST /push/unregister  { token }                                (auth)
 //
 // The mobile app registers its push token here on login and removes it on
 // logout. `provider` tags the delivery backend ("expo" now, "native" later);
-// see schema/PushToken.js and methods/push/send.js.
+// see schema/PushToken.js and methods/push/send.js. `lang` is the device's
+// language (BCP 47 tag), used for push text when the user's prefs.lang is
+// Automatic; the app re-registers on every start and language change, so it
+// stays current. A register without `lang` (older app builds) leaves the
+// stored value alone.
 
 import express from "express";
 import route from "../utils/route.js";
 import { PushToken } from "#schema";
+import { cleanLanguageTag } from "#methods/push/send.js";
 
 const router = express.Router({ mergeParams: true });
 
@@ -32,6 +37,7 @@ router.post(
     const platform = ["ios", "android", "web"].includes(body?.platform)
       ? body.platform
       : "android";
+    const lang = cleanLanguageTag(body?.lang);
 
     if (!token) {
       setStatus(400);
@@ -44,7 +50,12 @@ router.post(
     await PushToken.findOneAndUpdate(
       { token, userId: user.id },
       {
-        $set: { provider, platform, lastSeenAt: new Date() },
+        $set: {
+          provider,
+          platform,
+          lastSeenAt: new Date(),
+          ...(lang !== null ? { lang } : {}),
+        },
         $setOnInsert: { createdAt: new Date() },
       },
       { upsert: true }

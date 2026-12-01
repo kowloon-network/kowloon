@@ -5,7 +5,7 @@ import { Notification, User, Reply } from "#schema";
 import mongoose from "mongoose";
 import { getServerSettings } from "#methods/settings/schemaHelpers.js";
 import sendPush from "#methods/push/send.js";
-import { t, plain, resolveLanguage, DEFAULT_LANGUAGE } from "#methods/i18n/index.js";
+import { t, plain, DEFAULT_LANGUAGE } from "#methods/i18n/index.js";
 
 /**
  * Create a notification
@@ -166,17 +166,26 @@ export default async function createNotification(params) {
     // Fire-and-forget push to the recipient's registered devices. Only runs for
     // genuinely new notifications (the dedup path returns before this), so
     // coalesced events don't re-buzz. Never blocks or breaks the write.
-    // Written in the recipient's language (prefs.lang; English when unset or
-    // not enabled). The actor's name is the title, so a body that starts
-    // with it drops it.
-    const text = pushText({ key, vars, summary, lang: resolveLanguage(recipient?.prefs?.lang) });
-    const pushBody =
-      actorName && text.startsWith(`${actorName} `)
-        ? text.slice(actorName.length + 1)
-        : text;
+    // Written per device in the recipient's language: prefs.lang, or for
+    // Automatic the device's own language (sendPush picks it per token and
+    // calls localize once per language). The actor's name is the title, so a
+    // body that starts with it drops it.
+    const localize = (lang) => {
+      const text = pushText({ key, vars, summary, lang });
+      return {
+        title: actorName || "Kowloon",
+        body:
+          actorName && text.startsWith(`${actorName} `)
+            ? text.slice(actorName.length + 1)
+            : text,
+      };
+    };
     sendPush(recipientId, {
-      title: actorName || "Kowloon",
-      body: pushBody,
+      ...localize(DEFAULT_LANGUAGE),
+      localize,
+      // prefs.lang when the recipient was loaded above (sendPush looks it up
+      // otherwise).
+      lang: recipient ? recipient.prefs?.lang || "" : undefined,
       // objectType + objectId are what the app's notificationRoute() uses to
       // deep-link on tap; type/notificationId are for context.
       data: {

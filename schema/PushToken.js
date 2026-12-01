@@ -19,6 +19,12 @@ const PushTokenSchema = new Schema({
   token: { type: String, required: true, index: true },
   provider: { type: String, enum: ["expo", "native"], default: "expo" },
   platform: { type: String, enum: ["ios", "android", "web"], default: "android" },
+  // The device's language as the app reported it (a BCP 47 tag such as
+  // "es-MX"; "" = unknown, e.g. an app build from before this field). Used
+  // for push text when the user's prefs.lang is "" (Automatic): sendPush
+  // resolves it against the enabled languages at send time, so switching a
+  // language on later reaches existing devices without a re-register.
+  lang: { type: String, default: "" },
   createdAt: { type: Date, default: Date.now },
   lastSeenAt: { type: Date, default: Date.now },
 });
