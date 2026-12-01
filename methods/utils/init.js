@@ -60,7 +60,21 @@ export default async function init(Kowloon, ctx = {}) {
     return false;
   };
 
-  const defaults = defaultSettings(ctx);
+  // Callers pass either the installer's names (domain, siteTitle, ...) or
+  // process.env itself (Kowloon.js) -- accept both, or a fresh server's
+  // domain/site name/admin email came out empty (2026-12-01).
+  const env = ctx || {};
+  const settingsCtx = {
+    ...env,
+    domain: env.domain ?? env.DOMAIN,
+    siteTitle: env.siteTitle ?? env.SITE_TITLE,
+    adminEmail: env.adminEmail ?? env.ADMIN_EMAIL,
+    smtpHost: env.smtpHost ?? env.SMTP_HOST,
+    smtpPort: env.smtpPort ?? (env.SMTP_PORT ? Number(env.SMTP_PORT) : undefined),
+    smtpUser: env.smtpUser ?? env.SMTP_USER,
+    smtpPass: env.smtpPass ?? env.SMTP_PASS,
+  };
+  const defaults = defaultSettings(settingsCtx);
   for (const [name, def] of Object.entries(defaults)) {
     // Support both old flat format ({ name: value }) and new rich format ({ value, summary, ui, … })
     const isRich = def !== null && typeof def === "object" && "value" in def;
@@ -76,8 +90,20 @@ export default async function init(Kowloon, ctx = {}) {
     const wrongType = mustBeString.includes(name) && typeof exists?.value !== "string";
 
     if (!exists) {
-      await Settings.create({ name, value: defValue, ...defMeta });
-      console.log("Created setting:", name);
+      // The app and every worker run this at startup, often at the same
+      // moment on a fresh database. Insert-if-missing in one step (plus the
+      // unique index on name) so only one of them creates each setting --
+      // two "domain" rows, or two different server keys, broke first login.
+      try {
+        const r = await Settings.updateOne(
+          { name },
+          { $setOnInsert: { name, value: defValue, ...defMeta } },
+          { upsert: true },
+        );
+        if (r.upsertedCount) console.log("Created setting:", name);
+      } catch (e) {
+        if (e?.code !== 11000) throw e; // another process created it first
+      }
     } else {
       // Always update metadata (ui, summary, to, canEdit) from the latest defaults
       const metaUpdate = {};
@@ -120,22 +146,28 @@ export default async function init(Kowloon, ctx = {}) {
       actorId: `@${process.env.DOMAIN}`,
     });
 
-    await Settings.updateOne(
-      { name: "adminCircle" },
-      { value: adminCircle.id }
+    // Claim the slot only if it still holds what we saw; if another process
+    // starting at the same time got there first, drop our pair.
+    const claimed = await Settings.updateOne(
+      { name: "adminCircle", value: adminCircleSetting?.value ?? null },
+      { $set: { value: adminCircle.id } }
     );
-    await Settings.updateOne({ name: "modCircle" }, { value: modCircle.id });
+    if (claimed.modifiedCount) {
+      await Settings.updateOne({ name: "modCircle" }, { $set: { value: modCircle.id } });
+    } else {
+      await Circle.deleteMany({ id: { $in: [adminCircle.id, modCircle.id] } });
+    }
   }
 
   // Fix profile fields that were seeded with missing/undefined values
   {
     const profileSetting = await Settings.findOne({ name: "profile" }).lean();
     const updates = {};
-    if (ctx.domain && profileSetting?.value?.urls?.some((u) => u.includes("undefined"))) {
-      updates["value.urls"] = [`https://${ctx.domain}`];
+    if (settingsCtx.domain && profileSetting?.value?.urls?.some((u) => u.includes("undefined"))) {
+      updates["value.urls"] = [`https://${settingsCtx.domain}`];
     }
-    if (!profileSetting?.value?.name && ctx.siteTitle) {
-      updates["value.name"] = ctx.siteTitle;
+    if (!profileSetting?.value?.name && settingsCtx.siteTitle) {
+      updates["value.name"] = settingsCtx.siteTitle;
     }
     // Heal the old seeded default icon path, which pointed at an asset that
     // was never actually shipped in the repo (og:image/twitter:image 404'd

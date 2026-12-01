@@ -26,6 +26,9 @@ const SettingsSchema = new Schema({
   deletedAt: Date,
 });
 
+// One row per setting (init.js relies on it when several processes start at once).
+SettingsSchema.index({ name: 1 }, { unique: true });
+
 const Settings = mongoose.model("Settings", SettingsSchema);
 
 export default Settings;
