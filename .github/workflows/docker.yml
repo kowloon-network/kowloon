@@ -34,8 +34,15 @@ jobs:
       MONGO_URI: mongodb://localhost:27017/kowloon
       JWT_SECRET: ci-only-not-a-secret
       RATE_LIMITING_ENABLED: "false"
+      # Push text and emails come from the client library's phrasebook
+      # (methods/i18n); checked out below.
+      KOWLOON_LOCALES_DIR: ${{ github.workspace }}/.kowloon-client/src/locales
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/kowloon-client
+          path: .kowloon-client
       - uses: actions/setup-node@v4
         with:
           node-version: 22

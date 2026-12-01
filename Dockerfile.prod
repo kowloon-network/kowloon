@@ -35,6 +35,10 @@ COPY kowloon-server/schema/ ./schema/
 COPY kowloon-server/scripts/ ./scripts/
 COPY kowloon-server/workers/ ./workers/
 
+# Shared phrasebook from the client library: push text and emails are written
+# in each recipient's language (methods/i18n reads /app/locales).
+COPY kowloon-client/src/locales/ ./locales/
+
 # Copy built frontend from stage 1
 COPY --from=frontend-builder /workspace/frontend/dist ./public
 

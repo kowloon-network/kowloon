@@ -134,6 +134,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -159,6 +162,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -181,6 +187,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -204,6 +213,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -231,6 +243,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -256,6 +271,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -278,6 +296,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -301,6 +322,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -328,6 +352,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -353,6 +380,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -375,6 +405,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
@@ -398,6 +431,9 @@ services:
     volumes:
       - ./:/app
       - node_modules:/app/node_modules
+      # Shared phrasebook (push text, emails): methods/i18n looks for
+      # ../client/src/locales next to the server, i.e. /client/src/locales.
+      - ../client/src/locales:/client/src/locales:ro
     networks:
       - kowloon-net
     depends_on:
