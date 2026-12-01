@@ -54,11 +54,84 @@ async function summarizeReacts(targetId) {
 }
 
 /**
+ * Is `targetId` an object whose home is another server? Its reactions live
+ * there (every React federates to the home server); we only hold our own
+ * users' reacts, so the counts we cached from the home server are the
+ * authoritative ones and must not be recomputed from our partial collection.
+ */
+function isRemoteTarget(targetId) {
+  const targetDomain = kowloonId(targetId)?.domain?.toLowerCase();
+  const { domain } = getServerSettings();
+  return !!(targetDomain && domain && targetDomain !== String(domain).toLowerCase());
+}
+
+/**
+ * Apply one local user's change to the cached counts of a REMOTE target
+ * without throwing away the home server's numbers: reactCount moves by
+ * `delta` (never below 0), a newly used emoji is added to the preview /
+ * summary, and an emptied count clears them. The exact per-emoji breakdown
+ * is refreshed from the home server whenever the post page is opened
+ * (routes/posts/id.js), so this only has to keep the cache close until then.
+ */
+async function applyRemoteReactDelta(targetId, { delta = 0, emoji = null } = {}) {
+  const pipelineFor = (prefix) => {
+    const f = (name) => `${prefix}${name}`;
+    const stage1 = {
+      [f("reactCount")]: { $max: [0, { $add: [{ $ifNull: [`$${f("reactCount")}`, 0] }, delta] }] },
+    };
+    if (emoji) {
+      stage1[f("reactPreview")] = { $ifNull: [`$${f("reactPreview")}`, emoji] };
+      stage1[f("reactSummary")] = {
+        $cond: [
+          { $gte: [{ $indexOfCP: [{ $ifNull: [`$${f("reactSummary")}`, ""] }, emoji] }, 0] },
+          `$${f("reactSummary")}`,
+          { $concat: [{ $ifNull: [`$${f("reactSummary")}`, ""] }, emoji] },
+        ],
+      };
+    }
+    const empty = { $lte: [`$${f("reactCount")}`, 0] };
+    const stage2 = {
+      [f("reactPreview")]: { $cond: [empty, null, `$${f("reactPreview")}`] },
+      [f("reactSummary")]: { $cond: [empty, null, `$${f("reactSummary")}`] },
+    };
+    return [{ $set: stage1 }, { $set: stage2 }];
+  };
+
+  for (const Model of TARGET_MODELS) {
+    try {
+      if (!Model) continue;
+      const r = await Model.updateOne({ id: targetId }, pipelineFor(""));
+      if (r?.matchedCount > 0) break;
+    } catch {
+      /* ignore model mismatches */
+    }
+  }
+  try {
+    await FeedItems.updateOne({ "object.id": targetId }, pipelineFor("object."));
+  } catch {
+    /* non-fatal — display-only fields */
+  }
+}
+
+/**
  * Recompute the target's reactCount / reactPreview / reactSummary from the
  * React collection and write them to the source model + FeedItems cache. Using
  * a recomputed count (not +1/-1) keeps it correct across add/replace/clear.
+ *
+ * Only for LOCAL targets. A remote target's React collection here holds just
+ * our own users' reactions, so a recount would overwrite the home server's
+ * cached totals with a much smaller number. For those, pass `change`
+ * ({ delta, emoji }) describing what one of our users just did and it is
+ * applied to the cached numbers instead; without a `change` a remote target
+ * is left untouched.
  */
-export async function syncTargetReactState(targetId) {
+export async function syncTargetReactState(targetId, change = null) {
+  if (isRemoteTarget(targetId)) {
+    if (change && (change.delta || change.emoji)) {
+      await applyRemoteReactDelta(targetId, change);
+    }
+    return null;
+  }
   const { top, summary, count } = await summarizeReacts(targetId);
   for (const Model of TARGET_MODELS) {
     try {
@@ -269,8 +342,13 @@ export default async function React(activity, ctx = {}) {
       return { activity, result: { status }, federation: { shouldFederate: false } };
     }
 
-    // Recompute the target's react state from the collection.
-    await syncTargetReactState(targetId);
+    // Recompute the target's react state from the collection (local
+    // targets), or apply this one change to the home server's cached counts
+    // (remote targets).
+    await syncTargetReactState(targetId, {
+      delta: isNew ? 1 : clearing ? -1 : 0,
+      emoji: clearing ? null : reactKind,
+    });
 
     // Track the actor's own reaction tally (targets they've reacted to).
     try {

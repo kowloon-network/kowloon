@@ -204,7 +204,7 @@ export default async function deleteAccountCascade(actorId, opts = {}) {
   const reactTargets = await ReactModel.find({ actorId }).distinct("target");
   await ReactModel.deleteMany({ actorId });
   for (const targetId of reactTargets) {
-    await syncTargetReactState(targetId);
+    await syncTargetReactState(targetId, { delta: -1 });
   }
 
   await PushToken.deleteMany({ userId: actorId });

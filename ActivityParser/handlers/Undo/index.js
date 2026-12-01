@@ -45,7 +45,7 @@ export default async function Undo(activity) {
       }
       const res = await ReactModel.deleteMany({ actorId: remoteActorId, target: targetId });
       if (res?.deletedCount > 0) {
-        await syncTargetReactState(targetId);
+        await syncTargetReactState(targetId, { delta: -1 });
         // Keep the reactor's own count right too (2026-11-29 audit).
         const { User } = await import("#schema");
         await User.updateOne(

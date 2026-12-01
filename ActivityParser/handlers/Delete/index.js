@@ -220,7 +220,7 @@ async function deleteOne(activity, targetId) {
     await ReactModel.deleteOne({ id: current.id });
     if (current.target) {
       const { syncTargetReactState } = await import("#ActivityParser/handlers/React/index.js");
-      await syncTargetReactState(current.target);
+      await syncTargetReactState(current.target, { delta: -1 });
     }
   }
 
