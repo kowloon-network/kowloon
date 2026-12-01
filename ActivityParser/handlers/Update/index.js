@@ -27,6 +27,7 @@ import { getServerSettings } from "#methods/settings/schemaHelpers.js";
 import resolveAttachments from "#methods/files/resolveAttachment.js";
 import { getSetting } from "#methods/settings/cache.js";
 import { sendEmail } from "#methods/email/index.js";
+import { languageFor } from "#methods/i18n/index.js";
 import { verificationEmail } from "#methods/email/templates.js";
 
 // Reply (and React) records have empty `to` by design — visibility inherits
@@ -628,7 +629,7 @@ export default async function Update(activity) {
       );
       try {
         const verifyUrl = `https://${getSetting("domain")}/verify-email?token=${emailVerificationToken}`;
-        const { subject, html } = verificationEmail({ verifyUrl });
+        const { subject, html } = verificationEmail({ verifyUrl, lang: languageFor(current) });
         await sendEmail({ to: patch.email, subject, html });
       } catch (err) {
         console.error("Update: failed to send email verification:", err.message);

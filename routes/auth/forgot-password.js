@@ -9,12 +9,13 @@ import { User } from "#schema";
 import { getSetting } from "#methods/settings/cache.js";
 import { sendEmail } from "#methods/email/index.js";
 import { passwordResetEmail } from "#methods/email/templates.js";
+import { languageFor } from "#methods/i18n/index.js";
 import logger from "#methods/utils/logger.js";
 
 const TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 const handler = route(
-  async ({ body, set }) => {
+  async ({ req, body, set }) => {
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : null;
 
     set("ok", true);
@@ -42,7 +43,7 @@ const handler = route(
     const resetUrl = `${proto}://${domain}/reset-password?token=${token}`;
 
     try {
-      const { subject, html } = passwordResetEmail({ resetUrl });
+      const { subject, html } = passwordResetEmail({ resetUrl, lang: languageFor(user, req) });
       await sendEmail({ to: user.email, subject, html });
     } catch (err) {
       logger.warn(`[forgot-password] Failed to send reset email to ${user.email}: ${err.message}`);

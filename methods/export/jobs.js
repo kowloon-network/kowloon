@@ -9,6 +9,7 @@ import { getStorageAdapter } from '#methods/files/index.js'
 import { getSetting } from '#methods/settings/cache.js'
 import { sendEmail } from '#methods/email/index.js'
 import { exportReadyEmail } from '#methods/email/templates.js'
+import { languageFor } from '#methods/i18n/index.js'
 import logger from '#methods/utils/logger.js'
 
 export const KEEP_DAYS = 7                    // a finished export can be downloaded for a week
@@ -166,10 +167,14 @@ export async function pollExportOnce() {
       await ExportJob.deleteOne({ _id: j._id })
     }
 
-    const user = await User.findOne({ id: claimed.actorId }).select('email').lean()
+    const user = await User.findOne({ id: claimed.actorId }).select('email prefs.lang').lean()
     if (user?.email) {
       const domain = getSetting('domain')
-      const { subject, html } = exportReadyEmail({ pageUrl: `https://${domain}/profile`, days: KEEP_DAYS })
+      const { subject, html } = exportReadyEmail({
+        pageUrl: `https://${domain}/profile`,
+        days: KEEP_DAYS,
+        lang: languageFor(user),
+      })
       await sendEmail({ to: user.email, subject, html }).catch((err) =>
         logger.warn('[export] Ready email failed', { error: err.message })
       )

@@ -1,11 +1,24 @@
 // methods/email/templates.js
 // HTML email templates for invite and password reset emails.
+//
+// The words come from the shared phrasebook (@kowloon/client locales,
+// email.*) in the recipient's language: every template takes `lang`
+// (default English; see languageFor() in #methods/i18n). The markup stays
+// here.
 
 import { getSetting } from "#methods/settings/cache.js";
+import { t, isRtl, DEFAULT_LANGUAGE } from "#methods/i18n/index.js";
 
-function baseLayout(siteName, domain, content) {
+// English keeps the plain <html> it always had; other languages say which
+// they are (and their direction) so mail clients render them right.
+function htmlTag(lang) {
+  if (!lang || lang === DEFAULT_LANGUAGE) return "<html>";
+  return `<html lang="${lang}"${isRtl(lang) ? ' dir="rtl"' : ""}>`;
+}
+
+function baseLayout(siteName, domain, content, lang = DEFAULT_LANGUAGE) {
   return `<!DOCTYPE html>
-<html>
+${htmlTag(lang)}
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,125 +37,126 @@ function baseLayout(siteName, domain, content) {
   <div class="card">
     <h1>${siteName}</h1>
     ${content}
-    <p class="muted">This email was sent by ${siteName} (${domain}). If you didn't expect it, you can ignore it.</p>
+    <p class="muted">${t(lang, "email.footer", { site: siteName, domain })}</p>
   </div>
 </body>
 </html>`;
 }
 
-export function inviteEmail({ inviteUrl, email, welcomeMessage, note }) {
+export function inviteEmail({ inviteUrl, email, welcomeMessage, note, lang = DEFAULT_LANGUAGE }) {
   const domain = getSetting("domain") || "localhost";
   const siteName = getSetting("profile")?.name || "Kowloon";
 
   const greeting = welcomeMessage
     ? `<p>${welcomeMessage}</p>`
-    : `<p>You've been invited to join <strong>${siteName}</strong>, a federated social network.</p>`;
+    : `<p>${t(lang, "email.invite.intro", { site: siteName })}</p>`;
 
   const noteHtml = note ? `<p><em>${note}</em></p>` : "";
 
   const content = `
     ${greeting}
     ${noteHtml}
-    <p>Click the button below to create your account. This invite is for <code>${email}</code> only.</p>
-    <p><a class="btn" href="${inviteUrl}">Accept Invitation</a></p>
-    <p>Or copy this link:<br><code>${inviteUrl}</code></p>
+    <p>${t(lang, "email.invite.body", { email })}</p>
+    <p><a class="btn" href="${inviteUrl}">${t(lang, "email.invite.button")}</a></p>
+    <p>${t(lang, "email.copyLink")}<br><code>${inviteUrl}</code></p>
   `;
 
   return {
-    subject: `You're invited to ${siteName}`,
-    html: baseLayout(siteName, domain, content),
+    subject: t(lang, "email.invite.subject", { site: siteName }),
+    html: baseLayout(siteName, domain, content, lang),
   };
 }
 
-export function verificationEmail({ verifyUrl }) {
+export function verificationEmail({ verifyUrl, lang = DEFAULT_LANGUAGE }) {
   const domain = getSetting("domain") || "localhost";
   const siteName = getSetting("profile")?.name || "Kowloon";
 
   const content = `
-    <p>Thanks for signing up for <strong>${siteName}</strong>!</p>
-    <p>Click the button below to verify your email address. This link expires in 24 hours.</p>
-    <p><a class="btn" href="${verifyUrl}">Verify Email Address</a></p>
-    <p>Or copy this link:<br><code>${verifyUrl}</code></p>
-    <p>If you didn't create an account, you can ignore this email.</p>
+    <p>${t(lang, "email.verify.intro", { site: siteName })}</p>
+    <p>${t(lang, "email.verify.body")}</p>
+    <p><a class="btn" href="${verifyUrl}">${t(lang, "email.verify.button")}</a></p>
+    <p>${t(lang, "email.copyLink")}<br><code>${verifyUrl}</code></p>
+    <p>${t(lang, "email.verify.ignore")}</p>
   `;
 
   return {
-    subject: `Verify your email address for ${siteName}`,
-    html: baseLayout(siteName, domain, content),
+    subject: t(lang, "email.verify.subject", { site: siteName }),
+    html: baseLayout(siteName, domain, content, lang),
   };
 }
 
 // The archive lives on the server; it's downloaded from Settings ->
 // Maintenance while signed in as an admin. (The old email linked straight
 // to the download, which can't work from a mail client: it needs sign-in.)
-export function backupReadyEmail({ pageUrl, kind = 'full', size }) {
+export function backupReadyEmail({ pageUrl, kind = 'full', size, lang = DEFAULT_LANGUAGE }) {
   const domain = getSetting("domain") || "localhost";
   const siteName = getSetting("profile")?.name || "Kowloon";
-  const what = kind === 'database' ? 'database backup' : 'full backup (database and uploaded files)';
+  const what = kind === 'database' ? 'database' : 'full';
 
   const content = `
-    <p>Your <strong>${siteName}</strong> ${what} is ready${size ? ` (${size})` : ''}.</p>
-    <p>Download it from <strong>Settings &rarr; Maintenance</strong> while signed in as an admin.</p>
-    <p><a class="btn" href="${pageUrl}">Open Maintenance</a></p>
-    <p>The backup stays on the server until you delete it there. Keep a copy somewhere else too: a backup on the same machine won't help if the machine is lost.</p>
+    <p>${t(lang, `email.backupReady.${what}${size ? 'Size' : ''}`, { site: siteName, size })}</p>
+    <p>${t(lang, "email.backupReady.where")}</p>
+    <p><a class="btn" href="${pageUrl}">${t(lang, "email.backupReady.button")}</a></p>
+    <p>${t(lang, "email.backupReady.keepCopy")}</p>
   `;
 
   return {
-    subject: `Your ${siteName} backup is ready`,
-    html: baseLayout(siteName, domain, content),
+    subject: t(lang, "email.backupReady.subject", { site: siteName }),
+    html: baseLayout(siteName, domain, content, lang),
   };
 }
 
-export function exportReadyEmail({ pageUrl, days = 7 }) {
+export function exportReadyEmail({ pageUrl, days = 7, lang = DEFAULT_LANGUAGE }) {
   const domain = getSetting("domain") || "localhost";
   const siteName = getSetting("profile")?.name || "Kowloon";
 
   const content = `
-    <p>The copy of your data from <strong>${siteName}</strong> is ready.</p>
-    <p>Sign in and download it from your settings page. It stays there for ${days} days, then it's deleted.</p>
-    <p><a class="btn" href="${pageUrl}">Open settings</a></p>
-    <p>If you didn't ask for this, someone may have your password: change it from the same page.</p>
+    <p>${t(lang, "email.exportReady.intro", { site: siteName })}</p>
+    <p>${t(lang, "email.exportReady.body", { count: days })}</p>
+    <p><a class="btn" href="${pageUrl}">${t(lang, "email.exportReady.button")}</a></p>
+    <p>${t(lang, "email.exportReady.warning")}</p>
   `;
 
   return {
-    subject: `Your ${siteName} data is ready to download`,
-    html: baseLayout(siteName, domain, content),
+    subject: t(lang, "email.exportReady.subject", { site: siteName }),
+    html: baseLayout(siteName, domain, content, lang),
   };
 }
 
-export function backupFailedEmail({ pageUrl, kind = 'full', scheduled = false, error }) {
+export function backupFailedEmail({ pageUrl, kind = 'full', scheduled = false, error, lang = DEFAULT_LANGUAGE }) {
   const domain = getSetting("domain") || "localhost";
   const siteName = getSetting("profile")?.name || "Kowloon";
-  const what = kind === 'database' ? 'database backup' : 'full backup';
+  const what = kind === 'database' ? 'Database' : 'Full';
+  const introKey = scheduled ? `scheduled${what}` : what.toLowerCase();
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   const content = `
-    <p>A ${scheduled ? 'scheduled ' : ''}${what} of <strong>${siteName}</strong> failed.</p>
-    <p>The error was:<br><code>${esc(error)}</code></p>
-    <p>${scheduled ? "The server will try again within the hour. If it keeps failing, check that there's enough free disk space, or ask whoever runs the server." : 'You can try again from Settings &rarr; Maintenance.'}</p>
-    <p><a class="btn" href="${pageUrl}">Open Maintenance</a></p>
+    <p>${t(lang, `email.backupFailed.${introKey}`, { site: siteName })}</p>
+    <p>${t(lang, "email.backupFailed.error")}<br><code>${esc(error)}</code></p>
+    <p>${t(lang, scheduled ? "email.backupFailed.retryScheduled" : "email.backupFailed.retry")}</p>
+    <p><a class="btn" href="${pageUrl}">${t(lang, "email.backupFailed.button")}</a></p>
   `;
 
   return {
-    subject: `${siteName} backup failed`,
-    html: baseLayout(siteName, domain, content),
+    subject: t(lang, "email.backupFailed.subject", { site: siteName }),
+    html: baseLayout(siteName, domain, content, lang),
   };
 }
 
-export function passwordResetEmail({ resetUrl }) {
+export function passwordResetEmail({ resetUrl, lang = DEFAULT_LANGUAGE }) {
   const domain = getSetting("domain") || "localhost";
   const siteName = getSetting("profile")?.name || "Kowloon";
 
   const content = `
-    <p>We received a request to reset your password on <strong>${siteName}</strong>.</p>
-    <p>Click the button below to choose a new password. This link expires in 1 hour.</p>
-    <p><a class="btn" href="${resetUrl}">Reset Password</a></p>
-    <p>Or copy this link:<br><code>${resetUrl}</code></p>
-    <p>If you didn't request a password reset, you can ignore this email.</p>
+    <p>${t(lang, "email.reset.intro", { site: siteName })}</p>
+    <p>${t(lang, "email.reset.body")}</p>
+    <p><a class="btn" href="${resetUrl}">${t(lang, "email.reset.button")}</a></p>
+    <p>${t(lang, "email.copyLink")}<br><code>${resetUrl}</code></p>
+    <p>${t(lang, "email.reset.ignore")}</p>
   `;
 
   return {
-    subject: `Reset your ${siteName} password`,
-    html: baseLayout(siteName, domain, content),
+    subject: t(lang, "email.reset.subject", { site: siteName }),
+    html: baseLayout(siteName, domain, content, lang),
   };
 }

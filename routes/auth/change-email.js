@@ -18,11 +18,12 @@ import { isEmailBanned } from "#methods/moderation/blocklist.js";
 import { getSetting } from "#methods/settings/cache.js";
 import { sendEmail } from "#methods/email/index.js";
 import { verificationEmail } from "#methods/email/templates.js";
+import { languageFor } from "#methods/i18n/index.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const handler = route(
-  async ({ body, user, set, setStatus }) => {
+  async ({ req, body, user, set, setStatus }) => {
     if (user?.scope === "visiting") {
       setStatus(403);
       set("error", "A visiting session cannot change your email");
@@ -85,7 +86,10 @@ const handler = route(
     let sent = true;
     try {
       const verifyUrl = `https://${getSetting("domain")}/verify-email?token=${token}`;
-      const { subject, html } = verificationEmail({ verifyUrl });
+      const { subject, html } = verificationEmail({
+        verifyUrl,
+        lang: languageFor(userDoc, req),
+      });
       await sendEmail({ to: email, subject, html });
     } catch (err) {
       sent = false;

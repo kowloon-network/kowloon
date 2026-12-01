@@ -14,6 +14,7 @@ import { User, Invite, Page } from "#schema";
 import { strictRateLimiter } from "../middleware/rateLimiter.js";
 import { sendEmail } from "#methods/email/index.js";
 import { verificationEmail } from "#methods/email/templates.js";
+import { languageFor } from "#methods/i18n/index.js";
 
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 const isNonEmpty = (s) => typeof s === "string" && s.trim().length > 0;
@@ -78,7 +79,7 @@ function sanitizeUser(u) {
 }
 
 const registerHandler = route(
-  async ({ body, set, setStatus }) => {
+  async ({ req, body, set, setStatus }) => {
     if (!isObj(body)) {
       setStatus(400);
       set("error", "Invalid JSON body");
@@ -321,7 +322,7 @@ const registerHandler = route(
     if (requireEmailVerification) {
       const verifyUrl = `https://${domain}/verify-email?token=${verificationToken}`;
       try {
-        const { subject, html } = verificationEmail({ verifyUrl });
+        const { subject, html } = verificationEmail({ verifyUrl, lang: languageFor(created, req) });
         await sendEmail({ to: input.email, subject, html });
       } catch (err) {
         console.error("Failed to send verification email:", err.message);

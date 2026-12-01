@@ -8,9 +8,10 @@ import { User } from "#schema";
 import { getSetting } from "#methods/settings/cache.js";
 import { sendEmail } from "#methods/email/index.js";
 import { verificationEmail } from "#methods/email/templates.js";
+import { languageFor } from "#methods/i18n/index.js";
 
 const resendVerificationHandler = route(
-  async ({ body, set, setStatus }) => {
+  async ({ req, body, set, setStatus }) => {
     const email =
       typeof body?.email === "string" ? body.email.trim().toLowerCase() : null;
 
@@ -24,7 +25,7 @@ const resendVerificationHandler = route(
     // for a fresh one too (the app's Email screen offers this). Still only
     // for unverified addresses, and /auth is strictly rate-limited.
     const userDoc = await User.findOne({ email, emailVerified: false })
-      .select("id email emailVerified emailVerificationToken emailVerificationExpires");
+      .select("id email emailVerified emailVerificationToken emailVerificationExpires prefs.lang");
     if (!userDoc) return;
 
     const domain = getSetting("domain");
@@ -35,7 +36,7 @@ const resendVerificationHandler = route(
 
     const verifyUrl = `https://${domain}/verify-email?token=${token}`;
     try {
-      const { subject, html } = verificationEmail({ verifyUrl });
+      const { subject, html } = verificationEmail({ verifyUrl, lang: languageFor(userDoc, req) });
       await sendEmail({ to: email, subject, html });
     } catch (err) {
       console.error("Failed to resend verification email:", err.message);

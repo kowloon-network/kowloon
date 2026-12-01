@@ -20,6 +20,7 @@ import { BackupJob, Settings, Circle, User } from '#schema'
 import { getStorageAdapter } from '#methods/files/index.js'
 import { sendEmail } from '#methods/email/index.js'
 import { backupFailedEmail } from '#methods/email/templates.js'
+import { languageFor } from '#methods/i18n/index.js'
 import logger from '#methods/utils/logger.js'
 
 export const SCHEDULE_DEFAULT = { database: 'off', full: 'off', keep: 7, hour: 3 }
@@ -66,29 +67,39 @@ export async function saveSchedule(raw) {
 // Email addresses of the server's admins (members of the admin circle), plus
 // the adminEmail setting. `only` limits it to one admin.
 export async function adminEmails({ only } = {}) {
+  return (await adminRecipients({ only })).map((r) => r.email)
+}
+
+// The same, with the language to write to each in ({ email, lang }); the
+// adminEmail setting (no account) gets English.
+export async function adminRecipients({ only } = {}) {
   const setting = await Settings.findOne({ name: 'adminCircle' }).lean()
   const circle = setting?.value ? await Circle.findOne({ id: setting.value }).select('members.id').lean() : null
   let ids = (circle?.members || []).map((m) => m.id)
   if (only) ids = ids.filter((id) => id === only)
-  const users = ids.length ? await User.find({ id: { $in: ids } }).select('email').lean() : []
-  const emails = users.map((u) => u.email).filter(Boolean)
+  const users = ids.length ? await User.find({ id: { $in: ids } }).select('email prefs.lang').lean() : []
+  const out = users.filter((u) => u.email).map((u) => ({ email: u.email, lang: languageFor(u) }))
   if (!only) {
     const fallback = (await Settings.findOne({ name: 'adminEmail' }).lean())?.value
-    if (fallback && typeof fallback === 'string') emails.push(fallback)
+    if (fallback && typeof fallback === 'string') out.push({ email: fallback, lang: languageFor(null) })
   }
-  return [...new Set(emails.map((e) => e.toLowerCase()))]
+  const seen = new Set()
+  return out
+    .map((r) => ({ ...r, email: r.email.toLowerCase() }))
+    .filter((r) => (seen.has(r.email) ? false : seen.add(r.email)))
 }
 
 export async function notifyBackupFailed(job, error) {
   const domain = (await Settings.findOne({ name: 'domain' }).lean())?.value || 'localhost'
-  const to = await adminEmails()
-  const { subject, html } = backupFailedEmail({
-    pageUrl: `https://${domain}/admin/settings#maintenance`,
-    kind: job.kind,
-    scheduled: job.trigger === 'scheduled',
-    error: String(error || 'unknown error').slice(0, 300),
-  })
-  for (const addr of to) {
+  const to = await adminRecipients()
+  for (const { email: addr, lang } of to) {
+    const { subject, html } = backupFailedEmail({
+      pageUrl: `https://${domain}/admin/settings#maintenance`,
+      kind: job.kind,
+      scheduled: job.trigger === 'scheduled',
+      error: String(error || 'unknown error').slice(0, 300),
+      lang,
+    })
     await sendEmail({ to: addr, subject, html }).catch((err) =>
       logger.warn('[backup] Failed to send failure email', { to: addr, error: err.message })
     )
