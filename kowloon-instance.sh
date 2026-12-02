@@ -179,7 +179,7 @@ EOF
     if docker ps | grep -q kowloon-minio; then
         docker exec kowloon-minio mc alias set local http://localhost:9000 ${S3_ACCESS_KEY:-minioadmin} ${S3_SECRET_KEY:-minioadmin} 2>/dev/null || true
         docker exec kowloon-minio mc mb local/$bucket_name --ignore-existing 2>/dev/null || warn "Could not create bucket (will be created on first use)"
-        docker exec kowloon-minio mc anonymous set download local/$bucket_name 2>/dev/null || true
+        docker exec kowloon-minio mc anonymous set none local/$bucket_name 2>/dev/null || true
     else
         warn "MinIO not running - bucket will be created when infrastructure starts"
     fi
