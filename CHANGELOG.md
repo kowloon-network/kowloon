@@ -29,6 +29,15 @@ see **Before you upgrade**.
       hard: 64000
   ```
 
+- Optional, but worth doing: MinIO no longer publishes its image, so
+  `minio/minio` can't be downloaded again if you lose your copy. To switch
+  the built-in storage to `cgr.dev/chainguard/minio:latest`, change the
+  `minio` service's `image:` line and add `user: "0:0"` under it (your
+  existing files belong to root, and this image otherwise runs as a
+  different user and can't read them). If its healthcheck uses `curl`,
+  change it to `["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000"]`.
+  Then `docker compose up -d minio`. Your files stay where they are.
+
 ### New for server admins
 
 - New servers create their Terms of Service, Privacy Policy and Community
