@@ -141,6 +141,9 @@ jobs:
     name: Build app image
     needs: [test, e2e]
     runs-on: ubuntu-latest
+    # Multi-arch builds run ARM under an emulator, which can crash and hang
+    # (rc.5's wizard build sat 6 hours). Fail fast instead; rerun the job.
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -277,6 +280,9 @@ jobs:
     name: Build setup wizard image
     needs: test
     runs-on: ubuntu-latest
+    # Multi-arch builds run ARM under an emulator, which can crash and hang
+    # (rc.5's wizard build sat 6 hours). Fail fast instead; rerun the job.
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
