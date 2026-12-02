@@ -7,7 +7,7 @@ upgrade**.
 
 How to upgrade: https://kowloon.network/docs/admin/upgrading/
 
-## 0.9.0 -- unreleased
+## 0.9.0 -- 2026-12-02
 
 The first versioned release. Servers installed before this tracked `latest`;
 see **Before you upgrade**.
@@ -49,6 +49,15 @@ see **Before you upgrade**.
   keep the app off the network when a proxy on the same machine fronts it.
 - `/health` now says what a storage failure probably means (wrong keys,
   wrong region) instead of "UnknownError".
+- Test at home: give the installer a local name such as `kowloon.test`,
+  `something.lan` or `localhost` and it skips the DNS check, signs its own
+  certificate, and tells you the hosts-file line to add.
+- Bring your own database and file storage: under Advanced in the setup
+  wizard, point Kowloon at your own MongoDB or any S3-compatible store
+  (with a Test connection button for each) instead of the built-in ones.
+- The built-in file storage now uses the `cgr.dev/chainguard/minio` image,
+  because MinIO stopped publishing theirs. Kowloon creates its storage
+  bucket itself.
 - An app Settings screen for server admins, with the email confirmation
   switch (in the next app build).
 
@@ -73,6 +82,9 @@ see **Before you upgrade**.
   server.
 - "Send the link again" for email confirmation works even when the server
   doesn't require confirmation.
+- A brand-new server could create its settings twice when the app and its
+  workers started at the same moment, which broke the first admin login.
+- The setup wizard only says your server is live once it really answers.
 - The setup wizard installed an image name we no longer publish.
 - Security fixes in third-party packages (follow-redirects, Sentry,
   nodemailer in the setup wizard).
