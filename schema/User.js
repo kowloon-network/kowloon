@@ -89,6 +89,7 @@ const UserSchemaDef = {
       spoilers: { type: String, enum: ["show", "warn", "hide"], default: "warn" },
       violence: { type: String, enum: ["show", "warn", "hide"], default: "warn" },
       sexual: { type: String, enum: ["show", "warn", "hide"], default: "warn" },
+      nudity: { type: String, enum: ["show", "warn", "hide"], default: "warn" },
       death: { type: String, enum: ["show", "warn", "hide"], default: "warn" },
       selfharm: { type: String, enum: ["show", "warn", "hide"], default: "warn" },
       abuse: { type: String, enum: ["show", "warn", "hide"], default: "warn" },
