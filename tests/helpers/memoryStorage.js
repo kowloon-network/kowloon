@@ -11,7 +11,15 @@ export async function useMemoryStorageIfNoBucket() {
     async upload(buffer, { originalFileName = "file", prefix = "", contentType } = {}) {
       const key = `${prefix}${Date.now()}-${++n}-${originalFileName}`;
       objects.set(key, { buffer: Buffer.from(buffer), contentType });
-      return { key, size: buffer.length };
+      // Same shape as S3Adapter.upload(): routes/files/upload.js reads
+      // result.metadata, so a bare { key, size } made every test upload fail.
+      return {
+        key,
+        size: buffer.length,
+        url: null,
+        thumbnails: null,
+        metadata: { size: buffer.length, contentType, originalFileName },
+      };
     },
     async exists(key) { return objects.has(key); },
     async getMetadata(key) {
