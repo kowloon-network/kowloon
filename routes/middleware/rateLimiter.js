@@ -163,6 +163,12 @@ export function activityDeduplicator(req, res, next) {
   // and would be rejected as a duplicate. The React handler is idempotent (one
   // reaction per user) and the client guards double-taps, so skip dedup here.
   if ((body.type || "") === "React") return next();
+  // Updates are idempotent (sending the same patch twice leaves the same
+  // result), so dedup protects nothing there -- and the hash below only looks
+  // at body text, so a second save that changes just the audience, canReply,
+  // CW, title or attachments hashed identically to the first save and was
+  // refused with "Duplicate activity". Never dedup Updates.
+  if ((body.type || "") === "Update") return next();
   const actorId = req.user?.id || body.actorId || "";
   const type    = body.type || "";
   const objType = body.objectType || "";
