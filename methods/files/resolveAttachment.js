@@ -76,3 +76,25 @@ export async function resolveAttachments(rawAttachments) {
 }
 
 export default resolveAttachments;
+
+// For activities from OUR OWN users: every attachment / featured image that
+// names a file on this server must actually exist. A missing one used to be
+// posted silently without the photo (2026-12-07); now the post is refused so
+// the person can try the upload again. Remote (federated) activities keep the
+// lenient path above -- their files may not be hydrated yet.
+export async function missingLocalFiles({ attachments, image, domain }) {
+  const ids = new Set();
+  const own = (id) =>
+    typeof id === "string" && id.startsWith("file:") &&
+    id.split("@").pop().toLowerCase() === String(domain || "").toLowerCase();
+  for (const a of Array.isArray(attachments) ? attachments : []) {
+    const id = a?.fileId ?? (typeof a === "string" ? fileIdFromValue(a) : null);
+    if (own(id)) ids.add(id);
+  }
+  const img = typeof image === "string" ? fileIdFromValue(image) || image : null;
+  if (own(img)) ids.add(img);
+  if (ids.size === 0) return [];
+  const found = await File.find({ id: { $in: [...ids] }, deletedAt: null }).select("id").lean();
+  const have = new Set(found.map((f) => f.id));
+  return [...ids].filter((id) => !have.has(id));
+}

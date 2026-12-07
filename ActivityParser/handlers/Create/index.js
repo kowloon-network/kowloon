@@ -26,7 +26,7 @@ import notifyFeedActivity from "#methods/notifications/notifyFeedActivity.js";
 import notifyMentions from "#methods/mentions/notify.js";
 import writeFeedItems from "#methods/feed/writeFeedItems.js";
 import sanitizeHtml from "#methods/utils/sanitize.js";
-import resolveAttachments from "#methods/files/resolveAttachment.js";
+import resolveAttachments, { missingLocalFiles } from "#methods/files/resolveAttachment.js";
 import isServerAdmin from "#methods/auth/isServerAdmin.js";
 import buildActorEmbed, {
   isInboundFederated,
@@ -524,6 +524,16 @@ export default async function Create(activity) {
     // Attachment subdocument shape. Reply is created via its own
     // self-contained handler (ActivityParser/handlers/Reply/index.js), not
     // this generic path, so it's not handled here.
+    if ((type === "Post" || type === "Page") && !inbound) {
+      const missing = await missingLocalFiles({
+        attachments: activity.object.attachments,
+        image: activity.object.image ?? activity.object.featuredImage,
+        domain: getServerSettings().domain,
+      });
+      if (missing.length) {
+        return { activity, error: "Create: a photo or file didn't finish uploading. Remove it and add it again." };
+      }
+    }
     if ((type === "Post" || type === "Page") && Array.isArray(activity.object.attachments) && activity.object.attachments.length > 0) {
       activity.object.attachments = await resolveAttachments(activity.object.attachments);
     }

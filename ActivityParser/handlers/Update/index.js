@@ -278,6 +278,13 @@ export default async function Update(activity) {
     if (!isOwner && !isAdmin && !isModOnServerCircle) {
       return { activity, error: "Update: not authorized to modify this object" };
     }
+    // Posts and replies are edited by their author and nobody else -- not an
+    // admin, not a moderator, not another server (Josh, 2026-12-07). Staff
+    // moderate through delete and POST /admin/content-warning, which don't
+    // come through here. Enforced by tests/integrations/posts.contract.test.js.
+    if ((parsed.type === "Post" || parsed.type === "Reply") && !isOwner) {
+      return { activity, error: "Update: only the author can edit this" };
+    }
 
     // Normalize the patch to mirror Create, so edits accept the same payload
     // the composer sends: featuredImage → image (schema field), and attachment
@@ -367,6 +374,18 @@ export default async function Update(activity) {
       if (current.contentWarning?.addedBy && !isAdmin && !(await isServerModerator(activity.actorId))) {
         delete activity.object.contentWarning;
         if (current.sensitive) delete activity.object.sensitive;
+      }
+    }
+
+    if ((parsed.type === "Post" || parsed.type === "Page" || parsed.type === "Reply") && !(await import("../utils/buildActorEmbed.js")).isInboundFederated(activity) && activity.object) {
+      const { missingLocalFiles } = await import("#methods/files/resolveAttachment.js");
+      const missing = await missingLocalFiles({
+        attachments: activity.object.attachments,
+        image: activity.object.image,
+        domain: serverDomain,
+      });
+      if (missing.length) {
+        return { activity, error: "Update: a photo or file didn't finish uploading. Remove it and add it again." };
       }
     }
 
@@ -590,10 +609,11 @@ export default async function Update(activity) {
         patch.source.content !== undefined;
 
       if (sourceChanged) {
-        // Never touches attachments (only re-renders body/summary/signature
-        // from source) — excluded to stay safe while attachments may still
-        // hold legacy string data under the new subdocument schema.
-        const doc = await Model.findOne(query).select("-attachments");
+        // Load the WHOLE document. This used to .select("-attachments"), and
+        // saving a document loaded without its attachments wiped them: a
+        // text-only edit of a photo post lost every photo (2026-12-07, caught
+        // by tests/integrations/posts.contract.test.js).
+        const doc = await Model.findOne(query);
         if (!doc) {
           return { activity, error: `Update: failed to update ${activity.target}` };
         }

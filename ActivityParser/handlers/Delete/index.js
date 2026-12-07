@@ -13,6 +13,7 @@ import {
 } from "#schema";
 import kowloonId from "#methods/parse/kowloonId.js";
 import isServerAdmin from "#methods/auth/isServerAdmin.js";
+import { isServerModerator } from "#methods/auth/staffPolicy.js";
 import getFederationTargetsHelper from "../utils/getFederationTargets.js";
 import { getServerSettings } from "#methods/settings/schemaHelpers.js";
 
@@ -155,7 +156,14 @@ async function deleteOne(activity, targetId) {
   const ownerActorId = parsed.type === "User" ? current.id : current.actorId;
   const isOwner = activity.actorId === ownerActorId;
   const isAdmin = await isServerAdmin(activity.actorId);
-  if (!isOwner && !isAdmin) {
+  // Moderators may (soft) delete any post or reply on this server, admins'
+  // and other moderators' included (Josh, 2026-12-07). This path only ever
+  // tombstones; hard delete stays admin-only (routes/admin/flagged.js).
+  const isMod =
+    !isOwner && !isAdmin && (parsed.type === "Post" || parsed.type === "Reply")
+      ? await isServerModerator(activity.actorId)
+      : false;
+  if (!isOwner && !isAdmin && !isMod) {
     return { id: targetId, error: "not authorized to delete this object" };
   }
 
@@ -306,7 +314,13 @@ export default async function Delete(activity) {
     activity.objectId = primary.id;
     const primaryType = succeeded[0].type || primary.objectType || primary.type;
     // Circles are private lists -- never pushed (see Create handler).
-    const federation = primaryType === "Bookmark" || primaryType === "Circle"
+    // Removing a post that lives on another server is local moderation: it
+    // comes off OUR server only. Never tell the author's server to delete it.
+    const { domain: ourDomain } = getServerSettings();
+    const authorDomain = String(primary.actorId || "").split("@").pop().toLowerCase();
+    const remoteAuthored =
+      primaryType !== "User" && !!primary.actorId && !!ourDomain && authorDomain !== String(ourDomain).toLowerCase();
+    const federation = primaryType === "Bookmark" || primaryType === "Circle" || remoteAuthored
       ? { shouldFederate: false }
       : primaryType === "Reply" || primaryType === "React"
       ? getChildFederationTargets(primary)

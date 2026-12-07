@@ -208,8 +208,14 @@ router.patch(
 // Moderator limits (methods/auth/staffPolicy.js): no acting on an admin's
 // or moderator's content or account, and no bans. Returns a refusal
 // message, or null when the action may go ahead.
-async function modRefusal(req, flag, { ban = false } = {}) {
+async function modRefusal(req, flag, { ban = false, remove = false, hard = false } = {}) {
   if (req.staffRole !== "mod") return null;
+  // Moderators only ever SOFT delete content; permanent removal is an admin's
+  // call (Josh, 2026-12-07).
+  if (hard) return "Only an admin can permanently delete content";
+  // Soft-removing a post or reply is open to moderators whoever wrote it,
+  // admins and other moderators included (Josh, 2026-12-07).
+  if (remove && ["Post", "Reply"].includes(flag.targetType)) return null;
   let author = flag.targetActorId;
   if (!author) {
     const Model = MODELS[flag.targetType];
@@ -281,7 +287,7 @@ router.post(
     async ({ req, params, user: adminUser, set, setStatus }) => {
       const flag = await loadOpenFlag(params.id, setStatus, set);
       if (!flag) return;
-      const refusal = await modRefusal(req, flag);
+      const refusal = await modRefusal(req, flag, { remove: true });
       if (refusal) {
         setStatus(403);
         set("error", refusal);
@@ -297,11 +303,16 @@ router.post(
       // Shared takedown: out of every feed, media hidden, reply counts kept
       // right (methods/moderation/takeDown.js). Setting deletedAt alone left
       // reported posts live everywhere (2026-11-29 audit).
+      // `target` lives out here: the response reports it, and declaring it
+      // inside the else made every Remove of a reported post answer 500
+      // after doing the work (2026-12-07).
+      let target = null;
       if (["Post", "Reply", "Page", "Bookmark"].includes(flag.targetType)) {
-        await takeDown(flag.targetType, flag.target, { by: adminUser.id });
+        const r = await takeDown(flag.targetType, flag.target, { by: adminUser.id });
+        target = r?.ok ? true : null;
       } else {
         const model = MODELS[flag.targetType];
-        const target = model ? await model.findOne({ id: flag.target }) : null;
+        target = model ? await model.findOne({ id: flag.target }) : null;
         if (target && !target.deletedAt) {
           target.deletedAt = new Date();
           target.deletedBy = adminUser.id;
@@ -352,7 +363,7 @@ router.post(
     async ({ req, params, user: adminUser, set, setStatus }) => {
       const flag = await loadOpenFlag(params.id, setStatus, set);
       if (!flag) return;
-      const refusal = await modRefusal(req, flag);
+      const refusal = await modRefusal(req, flag, { hard: true });
       if (refusal) {
         setStatus(403);
         set("error", refusal);

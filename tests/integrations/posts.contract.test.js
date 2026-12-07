@@ -179,7 +179,7 @@ async function fullPost(c, type) {
 
 beforeAll(async () => {
   await useMemoryStorageIfNoBucket();
-  ({ default: KowloonClient } = await import(path.join(CLIENT_DIR, "src/index.js")));
+  ({ default: KowloonClient } = await import(path.resolve(CLIENT_DIR, "src/index.js")));
   ({ User, Post, Circle, Settings } = await import("#schema"));
   ({ default: UpdateHandler } = await import("#ActivityParser/handlers/Update/index.js"));
   ({ default: DeleteHandler } = await import("#ActivityParser/handlers/Delete/index.js"));
@@ -521,6 +521,43 @@ describe("C. delete: the author, and this server's admins and moderators only", 
     const { id } = await fullPost(author, "Note");
     expect(await del(mod, id)).toMatchObject({ ok: true });
     await gone(id);
+  });
+  test("a server moderator can remove an admin's post too", async () => {
+    const { id } = await fullPost(admin, "Note");
+    expect(await del(mod, id)).toMatchObject({ ok: true });
+    const row = await Post.findOne({ id }).lean();
+    expect(row.deletedAt).toBeTruthy();
+  });
+  // Reports: a moderator may remove (soft delete) but never permanently delete.
+  async function reported(id) {
+    await other.activities.flag({ targetId: id, reason: "spam" });
+    const { Flag } = await import("#schema");
+    const f = await Flag.findOne({ target: id }).lean();
+    expect(f).toBeTruthy();
+    return f.id;
+  }
+  const staffPost = async (c, flagId, action) => {
+    const r = await fetch(`${base()}/admin/flagged/${encodeURIComponent(flagId)}/${action}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await c.auth.getToken()}`, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    return r.status;
+  };
+  test("a moderator can remove a reported post (soft delete)", async () => {
+    const { id } = await fullPost(author, "Note");
+    expect(await staffPost(mod, await reported(id), "remove")).toBeLessThan(300);
+    const row = await Post.findOne({ id }).lean();
+    expect(row.deletedAt).toBeTruthy();
+  });
+  test("a moderator can't permanently delete a reported post", async () => {
+    const { id } = await fullPost(author, "Note");
+    expect(await staffPost(mod, await reported(id), "hard-delete")).toBe(403);
+    await stillThere(id);
+  });
+  test("an admin can permanently delete a reported post", async () => {
+    const { id } = await fullPost(author, "Note");
+    expect(await staffPost(admin, await reported(id), "hard-delete")).toBeLessThan(300);
   });
   test("another member can't", async () => {
     const { id } = await fullPost(author, "Note");
