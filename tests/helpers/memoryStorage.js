@@ -21,6 +21,12 @@ export async function useMemoryStorageIfNoBucket() {
         metadata: { size: buffer.length, contentType, originalFileName },
       };
     },
+    // Audio/video arrive as a stream (routes/files/upload.js).
+    async uploadStream(stream, opts = {}) {
+      const chunks = [];
+      for await (const c of stream) chunks.push(c);
+      return adapter.upload(Buffer.concat(chunks), opts);
+    },
     async exists(key) { return objects.has(key); },
     async getMetadata(key) {
       const o = objects.get(key);

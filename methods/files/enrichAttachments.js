@@ -45,7 +45,7 @@ export async function enrichAttachments(items, { protocol = "https" } = {}) {
   const legacyMap = new Map();
   if (legacyFileIds.size > 0) {
     const files = await File.find({ id: { $in: [...legacyFileIds] } })
-      .select("id mediaType name summary width height focus")
+      .select("id mediaType name summary width height duration focus")
       .lean();
     for (const f of files) {
       legacyMap.set(f.id, {
@@ -56,6 +56,7 @@ export async function enrichAttachments(items, { protocol = "https" } = {}) {
         alt: f.summary ?? "",
         width: f.width ?? null,
         height: f.height ?? null,
+        duration: f.duration ?? null,
         focus: parseFocus(f.focus),
         restricted: restrictedLegacyIds.has(f.id),
       });
@@ -108,6 +109,7 @@ function resolveOne(a, { domain, protocol, restricted, legacyMap }) {
       alt: a.alt ?? "",
       width: a.width ?? null,
       height: a.height ?? null,
+      duration: a.duration ?? null,
       focus: parseFocus(a.focus),
     };
   }
@@ -127,6 +129,7 @@ function resolveOne(a, { domain, protocol, restricted, legacyMap }) {
           alt: entry.alt,
           width: entry.width,
           height: entry.height,
+          duration: entry.duration,
           focus: entry.focus,
         };
       }

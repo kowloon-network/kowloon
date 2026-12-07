@@ -7,6 +7,7 @@ import { validateUploadFile } from '#methods/files/validateUpload.js';
 import { createReadStream } from 'fs';
 import { unlink, stat } from 'fs/promises';
 import { stripMediaMetadata } from '#methods/files/stripMediaMetadata.js';
+import { probeDuration } from '#methods/files/probeDuration.js';
 import File from '#schema/File.js';
 import MediaJob from '#schema/MediaJob.js';
 import { canonicalTo } from '#methods/parse/canonicalTo.js';
@@ -102,6 +103,13 @@ async function handleUpload({ req, body, user, setStatus, set }) {
         set('error', err.message);
         return;
       }
+    }
+
+    // How long it plays. Read from the stream, so stripping tags above
+    // doesn't lose it. null when ffprobe can't tell.
+    let duration = null;
+    if (!buffer && /^(audio|video)\//.test(mimeType)) {
+      duration = await probeDuration(tempPath);
     }
 
     // Cap raster images to MAX_IMAGE_DIMENSION on the long edge.
@@ -219,6 +227,7 @@ async function handleUpload({ req, body, user, setStatus, set }) {
         size: result.metadata.size,
         width: result.metadata.width,
         height: result.metadata.height,
+        duration,
         focus,
         storageKey: result.key,
         thumbnails,
@@ -263,6 +272,7 @@ async function handleUpload({ req, body, user, setStatus, set }) {
         thumbnails: thumbnailUrls,
         processingStatus: file.processingStatus,
         focus: file.focus ?? null,
+        duration: file.duration ?? null,
         metadata: result.metadata,
       });
     } catch (error) {

@@ -202,6 +202,7 @@ export async function hydrateRemoteFile(fileId, { fetcher = safeFetch } = {}) {
       size: meta.size,
       width: meta.width,
       height: meta.height,
+      duration: Number.isFinite(meta.duration) && meta.duration > 0 ? meta.duration : null,
       focus: parseFocus(meta.focus),
       storageKey: existing?.storageKey,
     };

@@ -68,7 +68,7 @@ export async function resolveAttachments(rawAttachments) {
 
   const fileIds = [...new Set(entries.map((e) => e.fileId))];
   const files = await File.find({ id: { $in: fileIds } })
-    .select("id mediaType name summary width height focus originalFileName")
+    .select("id mediaType name summary width height duration focus originalFileName")
     .lean();
   const fileMap = new Map(files.map((f) => [f.id, f]));
 
@@ -91,6 +91,7 @@ export async function resolveAttachments(rawAttachments) {
       alt: entry.alt ?? file?.summary ?? "",
       width: file?.width ?? null,
       height: file?.height ?? null,
+      duration: file?.duration ?? null,
       focus: entry.focus ?? parseFocus(file?.focus),
     };
   });

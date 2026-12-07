@@ -47,6 +47,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # The production image has ffmpeg; without it the audio/video tests
+      # (tag stripping, play length) would only be skipped.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: npm ci
       - run: npm test
 

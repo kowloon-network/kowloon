@@ -20,6 +20,7 @@ process.env.RATE_LIMITING_ENABLED = "true";
 
 import path from "node:path";
 import sharp from "sharp";
+import { spawnSync } from "node:child_process";
 import { useMemoryStorageIfNoBucket } from "../helpers/memoryStorage.js";
 
 const CLIENT_DIR =
@@ -50,10 +51,10 @@ async function signIn(username) {
 
 // The client uploads with XMLHttpRequest (browser/RN only); this is the same
 // multipart POST /files it makes.
-async function upload(c, name = "pic.png") {
-  const png = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#c33" } }).png().toBuffer();
+async function upload(c, name = "pic.png", bytes = null, type = "image/png") {
+  const png = bytes || await sharp({ create: { width: 40, height: 30, channels: 3, background: "#c33" } }).png().toBuffer();
   const fd = new FormData();
-  fd.append("file", new Blob([png], { type: "image/png" }), name);
+  fd.append("file", new Blob([png], { type }), name);
   fd.append("generateThumbnail", "true");
   // The upload limit (30 a minute) isn't under test here and this file
   // uploads far more than that; lift it for the upload only. The duplicate
@@ -587,5 +588,26 @@ describe("C. delete: the author, and this server's admins and moderators only", 
     const res = await DeleteHandler({ type: "Delete", actorId: ADMIN, objectType: "Post", target: remoteId });
     expect(res.error).toBeUndefined();
     expect(res.federation?.shouldFederate).toBeFalsy();
+  });
+});
+
+// Audio length is measured at upload (methods/files/probeDuration.js) and
+// shown on the post, so apps never have to load the file to know it.
+const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+(hasFfmpeg ? describe : describe.skip)("audio length", () => {
+  it("an uploaded mp3's length reaches the post and the feed copy", async () => {
+    const r = spawnSync("ffmpeg", [
+      "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+      "-metadata", "title=tagged", "-f", "mp3", "pipe:1",
+    ], { maxBuffer: 10 * 1024 * 1024 });
+    expect(r.status).toBe(0);
+    const fileId = await upload(author, "tone.mp3", r.stdout, "audio/mpeg");
+    const id = await create(author, { type: "Media", title: "A tone", attachments: [{ fileId }] });
+    for (const p of [await page(author, id), await feedCopy(author, id)]) {
+      const a = p.attachments.find((x) => x.fileId === fileId);
+      expect(a.kind).toBe("audio");
+      expect(a.duration).toBeGreaterThan(3.8);
+      expect(a.duration).toBeLessThan(4.2);
+    }
   });
 });
