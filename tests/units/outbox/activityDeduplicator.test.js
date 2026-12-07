@@ -4,6 +4,12 @@
 // the body text.
 import { activityDeduplicator } from "../../../routes/middleware/rateLimiter.js";
 
+// CI runs with RATE_LIMITING_ENABLED=false, which also switches the guard off;
+// this file tests the guard itself, so turn it on here (as in production).
+const saved = process.env.RATE_LIMITING_ENABLED;
+beforeAll(() => { process.env.RATE_LIMITING_ENABLED = "true"; });
+afterAll(() => { process.env.RATE_LIMITING_ENABLED = saved; });
+
 function run(body, userId = "@dedup-test@example.org") {
   let status = 200;
   let nextCalled = false;
