@@ -28,10 +28,13 @@ async function mkGroup(to, rsvpPolicy = "open") {
     type: "Create",
     objectType: "Group",
     actorId: author,
-    to,
-    canReply: to,
-    canReact: to,
-    object: { type: "Group", name: `G ${to}`, summary: "x", rsvpPolicy, to },
+    // Groups can only be CREATED public or community now (2026-12-07); a
+    // private/circle `to` is set directly below so the read-side gating for
+    // legacy groups stays covered.
+    to: "@public",
+    canReply: "@public",
+    canReact: "@public",
+    object: { type: "Group", name: `G ${to}`, summary: "x", rsvpPolicy, to: "@public" },
   });
   if (r.error) throw new Error("group create: " + r.error);
   const gid = r.result?.created?.id || r.activity?.objectId;

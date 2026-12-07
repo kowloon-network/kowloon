@@ -468,6 +468,16 @@ export default async function Create(activity) {
       }
     }
 
+    // Groups are public or community (this server) only -- never scoped to a
+    // circle, a group or a person (Josh, 2026-12-07). Same rule in Update.
+    if (type === "Group") {
+      const { domain: ownDomain } = getServerSettings();
+      const to = String(activity.object.to || "").toLowerCase();
+      if (to !== "@public" && !(ownDomain && to === `@${String(ownDomain).toLowerCase()}`)) {
+        return { activity, error: "Create: a Group must be addressed to '@public' or '@<this server>'" };
+      }
+    }
+
     // Are you allowed to send this here? (methods/visibility/canAddress.js)
     if (["Post", "Bookmark", "Group", "Circle"].includes(type)) {
       const refusal = await canAddress(activity.actorId, activity.object.to, { inbound });

@@ -336,6 +336,13 @@ export default async function Update(activity) {
       // we only touch what's provided, so pass each through canonicalTo directly.
       if (activity.object.to !== undefined) {
         activity.object.to = canonicalTo(activity.object.to);
+        // Groups are public or community only (same rule as Create).
+        if (parsed.type === "Group") {
+          const to = String(activity.object.to || "").toLowerCase();
+          if (to !== "@public" && !(serverDomain && to === `@${serverDomain}`)) {
+            return { activity, error: "Update: a Group must be addressed to '@public' or '@<this server>'" };
+          }
+        }
         // Same rule as Create: you may only move it somewhere you could have
         // posted it. Judged for the object's owner (an admin editing someone
         // else's post can't re-address it into a group that owner isn't in).

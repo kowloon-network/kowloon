@@ -38,3 +38,32 @@ test("a public group's member list shows who has joined", async () => {
   expect(await roster(bob)).toContain("@alice@kwln.org");
   expect(await roster(bob)).not.toContain("@bob@kwln.org");
 });
+
+test("a pending requester sees viewerPending; others don't", async () => {
+  const { json } = await admin.postOutbox({
+    type: "Create",
+    objectType: "Group",
+    object: { type: "Group", name: "Approval Group", summary: "x", rsvpPolicy: "approvalOnly" },
+    to: "@public",
+  });
+  const groupId = json?.result?.id || json?.activity?.objectId;
+  expect(groupId).toMatch(/^group:/);
+
+  await createUser(admin, { username: "carol", password: "pw", name: "Carol" });
+  const carol = new TestClient({ baseURL: global.__TEST_BASE_URL__ });
+  await carol.login("carol", "pw");
+  const alice = new TestClient({ baseURL: global.__TEST_BASE_URL__ });
+  await alice.login("alice", "pw");
+
+  const pendingFor = async (client) => {
+    const { status, json: body } = await client.request(`/groups/${encodeURIComponent(groupId)}/members`);
+    expect(status).toBe(200);
+    return body.viewerPending;
+  };
+
+  expect(await pendingFor(carol)).toBe(false);
+  const joined = await joinGroup(carol, { groupId });
+  expect(joined?.result?.status).toBe("pending");
+  expect(await pendingFor(carol)).toBe(true);
+  expect(await pendingFor(alice)).toBe(false);
+});

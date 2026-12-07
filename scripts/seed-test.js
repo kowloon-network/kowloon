@@ -287,9 +287,12 @@ async function main() {
         type: "Create", objectType: "Group", to: `@${DOMAIN}`,
         object: { type: "Group", name: `${name}'s Server Group`, summary: `Server-only group by ${name}`, rsvpPolicy: "serverOpen" },
       }),
+      // Groups can't be circle-scoped any more (public or community only),
+      // so the third group is an approval-only community group. It keeps
+      // the `circle` slot in G so the steps below are unchanged.
       activity(token, {
-        type: "Create", objectType: "Group", to: C[name].public.id,
-        object: { type: "Group", name: `${name}'s Circle Group`, summary: `Circle-scoped group by ${name}`, rsvpPolicy: "approvalOnly" },
+        type: "Create", objectType: "Group", to: `@${DOMAIN}`,
+        object: { type: "Group", name: `${name}'s Approval Group`, summary: `Approval-only group by ${name}`, rsvpPolicy: "approvalOnly" },
       }),
     ]);
 

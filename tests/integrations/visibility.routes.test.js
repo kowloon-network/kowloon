@@ -260,7 +260,7 @@ describe("Individual Post Visibility", () => {
 });
 
 describe("Groups Collection Visibility", () => {
-  let publicGroupId, domainGroupId, circleGroupId;
+  let publicGroupId, domainGroupId, circleGroupId, circleGroupRes;
 
   beforeAll(async () => {
     // Alice creates a public group
@@ -308,18 +308,19 @@ describe("Groups Collection Visibility", () => {
       circleCreate.json?.item?.id ||
       circleCreate.json?.id;
 
-    // Alice creates a circle-scoped group
-    const circleGroup = await alice.postOutbox({
+    // Alice tries to create a circle-scoped group. Groups are public or
+    // community only (2026-12-07), so this is refused and circleGroupId
+    // stays unset; the "should NOT see" checks below still hold.
+    circleGroupRes = await alice.postOutbox({
       type: "Create",
       objectType: "Group",
       object: { type: "Group", name: "Secret Group", summary: "Circle members only" },
       to: circleId,
     });
     circleGroupId =
-      circleGroup.json?.result?.id ||
-      circleGroup.json?.activity?.objectId ||
-      circleGroup.json?.item?.id ||
-      circleGroup.json?.id;
+      circleGroupRes.json?.result?.id ||
+      circleGroupRes.json?.activity?.objectId ||
+      circleGroupRes.json?.item?.id;
   });
 
   test("Anonymous user sees only public groups", async () => {
@@ -359,14 +360,9 @@ describe("Groups Collection Visibility", () => {
     expect(circleGroup).toBeUndefined();
   });
 
-  test("Circle member sees circle-scoped groups", async () => {
-    const { status, json } = await alice.request("/groups");
-
-    expect(status).toBe(200);
-
-    // Alice should see all groups including the circle-scoped one
-    const circleGroup = (json.orderedItems || json.items).find((g) => g.id === circleGroupId);
-    expect(circleGroup).toBeDefined();
+  test("A circle-scoped group can't be created", async () => {
+    expect(circleGroupRes.status).toBeGreaterThanOrEqual(400);
+    expect(circleGroupId).toBeUndefined();
   });
 });
 

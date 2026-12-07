@@ -6,7 +6,7 @@
 // viewer be a member of that circle.
 
 import route from "../utils/route.js";
-import { Group } from "#schema";
+import { Circle, Group } from "#schema";
 import { getViewerContext } from "#methods/visibility/context.js";
 import { canSeeObject } from "#methods/visibility/helpers.js";
 import { groupRoster, actionsFor, canReviewGroup } from "#methods/groups/moderation.js";
@@ -48,4 +48,11 @@ export default route(async ({ params, user, set, setStatus }) => {
   set("totalItems", members.length);
   set("viewerRole", viewerRole);
   set("viewerCanReview", canReviewGroup(viewerRole));
+  // Has the viewer asked to join and is waiting for approval? Lets the
+  // apps show "Requested" instead of offering the Request button again.
+  const pendingId = group.circles?.pending;
+  set(
+    "viewerPending",
+    !!(viewerId && pendingId && (await Circle.exists({ id: pendingId, "members.id": viewerId })))
+  );
 });

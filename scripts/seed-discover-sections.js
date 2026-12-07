@@ -7,49 +7,22 @@
 
 import "dotenv/config";
 import mongoose from "mongoose";
-import { DiscoverySection, Settings } from "#schema";
+import { Settings } from "#schema";
 import { loadSettings } from "#methods/settings/cache.js";
+import { createMissingSections } from "#methods/discovery/ensureDefaultSections.js";
 
-const CANONICAL = [
-  { contentType: "media", name: "Media", order: 0, targetCount: 12 },
-  { contentType: "posts", name: "Posts", order: 1, targetCount: 8 },
-  { contentType: "circles", name: "Circles", order: 2, targetCount: 8 },
-  { contentType: "groups", name: "Groups", order: 3, targetCount: 8 },
-  { contentType: "servers", name: "Servers", order: 4, targetCount: 8 },
-];
-
+// The server also does this by itself on first start (init.js); this script
+// is for putting back rows an admin deleted.
 async function main() {
   const mongoUrl =
     process.env.MONGO_URI || process.env.MONGO_URL || "mongodb://localhost:27017/kowloon";
   await mongoose.connect(mongoUrl);
   await loadSettings(Settings);
 
-  let created = 0, skipped = 0;
-  for (const c of CANONICAL) {
-    const existing = await DiscoverySection.findOne({
-      contentType: c.contentType,
-      deletedAt: null,
-    }).lean();
-    if (existing) {
-      skipped++;
-      console.log(`  skip: ${c.contentType} (exists: ${existing.id})`);
-      continue;
-    }
-    const section = new DiscoverySection({
-      name: c.name,
-      contentType: c.contentType,
-      source: "hybrid",
-      targetCount: c.targetCount,
-      order: c.order,
-      active: true,
-      to: "@public",
-    });
-    await section.save(); // pre-save sets id/slug/signature/actorId
-    created++;
-    console.log(`  created: ${c.contentType} -> ${section.id}`);
-  }
+  const created = await createMissingSections();
+  for (const id of created) console.log(`  created: ${id}`);
 
-  console.log(`\nDone: ${created} created, ${skipped} skipped.`);
+  console.log(`\nDone: ${created.length} created.`);
   await mongoose.disconnect();
   process.exit(0);
 }

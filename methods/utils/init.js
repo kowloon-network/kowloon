@@ -208,6 +208,17 @@ export default async function init(Kowloon, ctx = {}) {
     console.error("Block list setup failed:", e.message);
   }
 
+  // Discover rows: a fresh server gets the five canonical sections (one per
+  // content type) once, so "Add to Discovery" works out of the box
+  // (methods/discovery/ensureDefaultSections.js).
+  try {
+    const { default: ensureDefaultSections } = await import("#methods/discovery/ensureDefaultSections.js");
+    const made = await ensureDefaultSections();
+    if (made.length) console.log(`Discover: created ${made.length} default section(s)`);
+  } catch (e) {
+    console.error("Discover section setup failed:", e.message);
+  }
+
   // prefs.lang "" means Automatic (follow the device). It used to default to
   // "en", which would pin everyone to English once a second language is
   // switched on. While English is the only enabled language nobody can have
