@@ -274,10 +274,12 @@ const defaultSettings = (ctx) => {
           label: "Threats or Violence",
           description: "Direct or implied threats of harm, or encouragement of violence against individuals or groups.",
         },
-        sexual_content: {
-          label: "Sexually Explicit Content",
-          description: "Pornography or sexually graphic material not suitable for general audiences.",
-        },
+        // No "sexually explicit content" reason by default (Josh, 2026-12-06):
+        // a server may allow adult content, so reporting it isn't a given. An
+        // admin whose server forbids it can add one back here, e.g.
+        //   sexual_content: { label: "Sexually Explicit Content",
+        //     description: "Pornography or sexually graphic material." },
+        // Child sexual exploitation is NEVER allowed anywhere -- keep it.
         child_exploitation: {
           label: "Child Sexual Exploitation",
           description: "Any sexual or exploitative content involving children or minors. This category is handled with the highest urgency.",

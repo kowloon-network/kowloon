@@ -43,6 +43,23 @@ function normalizeEntry(raw) {
   return null;
 }
 
+// A media title is only ever what the person typed (Josh, 2026-12-06). Clients
+// used to send the picked file's name ("IMG_4213.jpg") as the title, and old
+// File records stored it as `name`, so it showed as the photo's title in the
+// viewer. Drop a title that is just the uploaded file's name, extension and
+// all ("IMG_4213.HEIC" also matches a stored "IMG_4213.jpg", since HEIC
+// uploads are renamed on the way in). A typed title that merely equals the
+// name WITHOUT an extension ("one" for one.png) is a real title and is kept.
+const EXT_RE = /\.[a-z0-9]{1,5}$/i;
+const stem = (s) => String(s || "").trim().toLowerCase().replace(EXT_RE, "");
+export function userTitle(title, originalFileName) {
+  if (typeof title !== "string") return undefined;
+  const t = title.trim();
+  if (!t) return "";
+  if (originalFileName && EXT_RE.test(t) && stem(t) === stem(originalFileName)) return "";
+  return t;
+}
+
 export async function resolveAttachments(rawAttachments) {
   if (!Array.isArray(rawAttachments) || rawAttachments.length === 0) return [];
 
@@ -51,7 +68,7 @@ export async function resolveAttachments(rawAttachments) {
 
   const fileIds = [...new Set(entries.map((e) => e.fileId))];
   const files = await File.find({ id: { $in: fileIds } })
-    .select("id mediaType name summary width height focus")
+    .select("id mediaType name summary width height focus originalFileName")
     .lean();
   const fileMap = new Map(files.map((f) => [f.id, f]));
 
@@ -66,7 +83,11 @@ export async function resolveAttachments(rawAttachments) {
       fileId: entry.fileId,
       mediaType,
       kind: mapKind(mediaType),
-      name: entry.title ?? file?.name ?? "",
+      // Only a real, user-typed title -- never the filename (see userTitle).
+      name:
+        userTitle(entry.title, file?.originalFileName) ??
+        userTitle(file?.name, file?.originalFileName) ??
+        "",
       alt: entry.alt ?? file?.summary ?? "",
       width: file?.width ?? null,
       height: file?.height ?? null,

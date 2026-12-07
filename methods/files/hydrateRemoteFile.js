@@ -166,7 +166,8 @@ export async function hydrateRemoteFile(fileId, { fetcher = safeFetch } = {}) {
     doc = {
       id: fileId,
       actorId: meta.actorId || `@${domain}`,
-      name: meta.name || meta.originalFileName || "",
+      // A title only if the origin has one -- never the filename (2026-12-06).
+      name: meta.name || "",
       summary: meta.summary || "",
       type: meta.type || "",
       mediaType: normalizeRemoteMediaType(meta.mediaType),

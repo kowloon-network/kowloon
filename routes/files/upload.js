@@ -25,6 +25,7 @@ function allowedThumbnailSizes(raw) {
   return ok.length ? ok : [200, 400];
 }
 import { parseFocus, detectFocus } from '#methods/files/focusPoint.js';
+import { userTitle } from '#methods/files/resolveAttachment.js';
 
 const MAX_IMAGE_DIMENSION = 2048
 // Video types that need async faststart processing
@@ -207,8 +208,9 @@ async function handleUpload({ req, body, user, setStatus, set }) {
         // Deliberately no fallback to originalFileName here — a bare filename
         // ("IMG_4213.jpg") isn't a caption anyone wants shown as a title; the
         // original name is already preserved above for anything that needs it
-        // (e.g. download-as). Leave name blank when the uploader didn't type one.
-        name: title || "",
+        // (e.g. download-as). Leave name blank when the uploader didn't type one
+        // -- or when the "title" a client sent is just the file's own name.
+        name: userTitle(title, req.file.originalname) || "",
         summary,
         type: getFileType(mimeType),
         mediaType: result.metadata.contentType,
