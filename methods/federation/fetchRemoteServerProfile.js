@@ -26,14 +26,17 @@ function stripHtml(str) {
  * @param {Object} [opts]
  * @param {boolean} [opts.force=false] - Refresh even if profileFetchedAt is recent
  * @param {number}  [opts.staleSecs=3600] - Seconds before a cached profile is considered stale
- * @returns {Promise<{ server: Object|null, error: string|null }>}
+ * @returns {Promise<{ server: Object|null, error: string|null, reason?: string }>}
+ *   On failure `reason` says why, for a readable client message:
+ *   "unreachable" (no answer / timeout / 5xx), "notKowloon" (answered, but
+ *   there's no Kowloon profile there), "defederated", or "self".
  */
 export default async function fetchRemoteServerProfile(domain, { force = false, staleSecs = 3600 } = {}) {
   domain = parseServerDomain(domain) || domain;
 
   const { domain: ourDomain } = getServerSettings();
   if (domain === ourDomain) {
-    return { server: null, error: "Cannot fetch profile for own server" };
+    return { server: null, error: "Cannot fetch profile for own server", reason: "self" };
   }
 
   // Never contact a defederated server, forced refresh or not. The
@@ -42,7 +45,7 @@ export default async function fetchRemoteServerProfile(domain, { force = false, 
   const existing = await FederatedServer.findOne({ domain }).lean();
   const { defederatedServers } = await getBlockSets();
   if (defederatedServers.has(domain) || existing?.status === "suspended") {
-    return { server: null, error: "Server is defederated" };
+    return { server: null, error: "Server is defederated", reason: "defederated" };
   }
 
   // Skip if cached data is fresh enough
@@ -70,10 +73,25 @@ export default async function fetchRemoteServerProfile(domain, { force = false, 
     if (!response.ok) {
       const msg = `HTTP ${response.status}`;
       logger.warn("fetchRemoteServerProfile: fetch failed", { domain, status: response.status });
-      return { server: null, error: msg };
+      // A 4xx means something answered but has no Kowloon /profile there;
+      // a 5xx means it's (probably) a Kowloon server that's currently broken.
+      const reason = response.status >= 400 && response.status < 500 ? "notKowloon" : "unreachable";
+      return { server: null, error: msg, reason };
     }
 
-    const data = await response.json();
+    // Read the body first so a dropped connection mid-body still counts as
+    // "unreachable" (outer catch); only a parse failure means "not Kowloon".
+    const body = await response.text();
+    let data;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      // Answered with something that isn't JSON (an ordinary website).
+      return { server: null, error: "Response was not a Kowloon profile", reason: "notKowloon" };
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return { server: null, error: "Response was not a Kowloon profile", reason: "notKowloon" };
+    }
     const now = new Date();
 
     // Defensive: absolutize relative asset paths against the source domain, in
@@ -168,6 +186,6 @@ export default async function fetchRemoteServerProfile(domain, { force = false, 
     return { server, error: null };
   } catch (error) {
     logger.error("fetchRemoteServerProfile: error", { domain, error: error.message });
-    return { server: null, error: error.message };
+    return { server: null, error: error.message, reason: "unreachable" };
   }
 }

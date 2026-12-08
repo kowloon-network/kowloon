@@ -101,7 +101,7 @@ router.get(
 
     const force = query.refresh === "true";
 
-    const { server, error } = await fetchRemoteServerProfile(domain, { force });
+    const { server, error, reason } = await fetchRemoteServerProfile(domain, { force });
 
     if (error && !server) {
       // Couldn't reach the server and nothing cached — 502 so the client
@@ -110,6 +110,8 @@ router.get(
       if (!existing) {
         setStatus(502);
         set("error", `Could not fetch profile for ${domain}: ${error}`);
+        // Machine-readable cause so clients can word it for people.
+        set("reason", reason || "unreachable");
         return;
       }
       // Stale cache is better than nothing — return it with a warning
