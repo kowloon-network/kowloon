@@ -73,6 +73,9 @@ export default async function init(Kowloon, ctx = {}) {
     smtpPort: env.smtpPort ?? (env.SMTP_PORT ? Number(env.SMTP_PORT) : undefined),
     smtpUser: env.smtpUser ?? env.SMTP_USER,
     smtpPass: env.smtpPass ?? env.SMTP_PASS,
+    // First-boot default only (existing servers keep their stored value).
+    // REQUIRE_EMAIL_VERIFICATION=false for a server with no working SMTP.
+    requireEmailVerification: env.requireEmailVerification ?? env.REQUIRE_EMAIL_VERIFICATION,
   };
   const defaults = defaultSettings(settingsCtx);
   for (const [name, def] of Object.entries(defaults)) {

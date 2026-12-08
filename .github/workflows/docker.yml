@@ -81,6 +81,9 @@ jobs:
       JWT_SECRET: ci-only-not-a-secret
       RATE_LIMITING_ENABLED: "false"
       ALLOW_PRIVATE_FETCH: "true"
+      # The specs register through the UI and expect to land signed in;
+      # there is no mailbox here to confirm an address.
+      REQUIRE_EMAIL_VERIFICATION: "false"
       CI: "true"
     steps:
       # The frontend installs ../client and ../design as file: packages and

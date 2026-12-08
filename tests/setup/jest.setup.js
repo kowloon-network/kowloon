@@ -52,6 +52,16 @@ beforeAll(async () => {
   // block/mute + interaction-authorization fixes).
   await init({}, { domain: process.env.DOMAIN || "kwln.org" });
 
+  // requireEmailVerification defaults ON for new servers, which would stop
+  // every fixture user that isn't marked emailVerified from logging in.
+  // Suites test with it OFF; one that exercises verification turns it on.
+  {
+    const { Settings } = await import("#schema");
+    const { setSetting } = await import("#methods/settings/cache.js");
+    await Settings.updateOne({ name: "requireEmailVerification" }, { $set: { value: false } });
+    setSetting("requireEmailVerification", false);
+  }
+
   // Minimal Settings for pre-save hooks
   const { User } = await import("#schema");
 
@@ -65,6 +75,7 @@ beforeAll(async () => {
     id: "@admin@kwln.org",
     username: "admin",
     email: "admin@kwln.org",
+    emailVerified: true,
     password: "adminpass",
     profile: { name: "Admin" },
   });

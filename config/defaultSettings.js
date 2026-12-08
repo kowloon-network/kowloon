@@ -343,8 +343,16 @@ const defaultSettings = (ctx) => {
       ui: { type: "json", label: "Email Server", group: "email", order: 1 },
     },
 
+    // On by default for NEW servers (Josh, 2026-12): a confirmed address is
+    // the only way to reach someone for a password reset or a moderation
+    // notice. init.js only inserts missing settings, so existing servers
+    // keep whatever they have stored. Needs working SMTP (emailServer) or
+    // self-registered people can't confirm; admin-created accounts and the
+    // installer's admin are marked verified and are unaffected. Set
+    // REQUIRE_EMAIL_VERIFICATION=false before first boot to start with it off.
     requireEmailVerification: {
-      value: false,
+      // ctx override: REQUIRE_EMAIL_VERIFICATION=false (string from env, or a boolean).
+      value: !(ctx.requireEmailVerification === false || /^(false|0|no|off)$/i.test(String(ctx.requireEmailVerification ?? ""))),
       summary: "Require new users to verify their email address before they can log in.",
       to: "@admin",
       canEdit: "@admin",
