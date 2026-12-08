@@ -11,6 +11,8 @@ import deleteAccountCascade from "#methods/users/deleteAccountCascade.js";
 import { getSetting } from "#methods/settings/cache.js";
 import getSettings from "#methods/settings/get.js";
 
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const router = express.Router({ mergeParams: true });
 
 function sanitize(doc) {
@@ -43,11 +45,18 @@ router.get(
       // Regex substring match, not $text -- $text is word-tokenised and won't
       // match partial words like "jzell" against "jzellis" (same reasoning as
       // routes/search/index.js's own User search). Matches display name,
-      // username, and the full "@username@domain" id.
-      const term = query.search?.trim();
+      // username, email, and the full "@username@domain" id. `q` is the
+      // canonical param; `search` is kept for older clients.
+      const raw = typeof query.q === "string" ? query.q : query.search;
+      const term = typeof raw === "string" ? raw.trim() : "";
       if (term) {
-        const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-        filter.$or = [{ "profile.name": re }, { username: re }, { id: re }];
+        const re = new RegExp(escapeRegex(term), "i");
+        filter.$or = [
+          { "profile.name": re },
+          { username: re },
+          { email: re },
+          { id: re },
+        ];
       }
       return filter;
     },

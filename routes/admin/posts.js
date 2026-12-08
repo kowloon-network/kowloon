@@ -12,6 +12,8 @@ import resolveAttachments from "#methods/files/resolveAttachment.js";
 
 const router = express.Router({ mergeParams: true });
 
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const ALLOWED_FIELDS = [
   "type", "title", "source", "summary", "image",
   "attachments", "tags", "to", "canReply", "canReact", "location",
@@ -55,6 +57,20 @@ router.get(
         filter.deletedAt = { $ne: null };
       } else if (query.deleted !== "include") {
         filter.deletedAt = null;
+      }
+      // ?q= -- an exact post id, or case-insensitive text in the title,
+      // summary or source. Regex (escaped), not $text, so partial words match.
+      // `search` is accepted as an alias for clients that send that name.
+      const raw = typeof query.q === "string" ? query.q : query.search;
+      const term = typeof raw === "string" ? raw.trim() : "";
+      if (term) {
+        const re = new RegExp(escapeRegex(term), "i");
+        filter.$or = [
+          { id: term },
+          { title: re },
+          { summary: re },
+          { "source.content": re },
+        ];
       }
       return filter;
     },
